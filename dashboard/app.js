@@ -37,8 +37,8 @@ function toast(title, text, severity = "info", ms = 6000) {
 
 /* Alert sounds, matched to severity (Web Audio, no files needed). Every notification gets its own
    sound; they play one after another, never on top of each other.
-   critical: wailing industrial siren, ~4.5 s, repeats every 15 s until an alert is acknowledged
-   warning : harsh low klaxon, 3 pulses   ·   info / dispatch: one short beep   ·   repaired: two steady tones */
+   critical: air-raid wail + police yelp siren, ~6 s, repeats every 15 s until an alert is acknowledged
+   warning : two-tone hi-lo siren   ·   info / dispatch: two short beeps   ·   repaired: two steady tones */
 let audioCtx, master;
 const SOUND = { on: localStorage.getItem("fs_sound") !== "off", queue: [], busyUntil: 0 };
 function audio() {
@@ -61,19 +61,41 @@ function tone(freq, start, dur, vol, type = "sine", freqEnd = null) {
   g.gain.setValueAtTime(vol, t0 + Math.max(0.03, dur - 0.05)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   o.start(t0); o.stop(t0 + dur + 0.05);
 }
-const SOUNDS = { // kind -> [play(at), length in seconds]
-  // critical: industrial evacuation siren, wailing up and down (two detuned sawtooths), ~4.5 s
-  critical: [(t) => {
-    for (let i = 0; i < 3; i++) {
-      const s0 = t + i * 1.5;
-      tone(520, s0, 0.75, 0.55, "sawtooth", 1250); tone(524, s0, 0.75, 0.35, "square", 1258);
-      tone(1250, s0 + 0.75, 0.75, 0.55, "sawtooth", 520); tone(1258, s0 + 0.75, 0.75, 0.35, "square", 524);
+/* One continuous siren voice: frequency swept lo -> hi -> lo every `period` seconds, through a
+   distortion stage so it sounds harsh like a real alarm horn. */
+let drive;
+function siren(start, dur, lo, hi, period, vol, shape = "wail") {
+  if (!drive) {
+    drive = audioCtx.createWaveShaper();
+    const c = new Float32Array(1024);
+    for (let k = 0; k < 1024; k++) { const x = k / 511.5 - 1; c[k] = Math.tanh(3.5 * x); }
+    drive.curve = c; drive.connect(master);
+  }
+  const t0 = audioCtx.currentTime + start, g = audioCtx.createGain();
+  g.connect(drive);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.05);
+  g.gain.setValueAtTime(vol, t0 + dur - 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  for (const [type, detune, v] of [["sawtooth", 0, 1], ["square", 7, 0.6]]) {
+    const o = audioCtx.createOscillator(), og = audioCtx.createGain();
+    o.type = type; o.detune.value = detune; og.gain.value = v; o.connect(og); og.connect(g);
+    o.frequency.setValueAtTime(lo, t0);
+    for (let p = t0; p < t0 + dur; p += period) {
+      if (shape === "hilo") { // two-tone European siren: hard switch between two pitches
+        o.frequency.setValueAtTime(hi, p); o.frequency.setValueAtTime(lo, p + period / 2);
+      } else { // wail / yelp: smooth sweep up and down
+        o.frequency.linearRampToValueAtTime(hi, p + period / 2); o.frequency.linearRampToValueAtTime(lo, p + period);
+      }
     }
-  }, 4.5],
-  // warning: harsh low klaxon buzz, 3 pulses
-  warning: [(t) => { for (let i = 0; i < 3; i++) { tone(330, t + i * 0.42, 0.3, 0.55, "sawtooth"); tone(336, t + i * 0.42, 0.3, 0.4, "square"); } }, 1.25],
-  // info: one short plain beep
-  info: [(t) => tone(784, t, 0.18, 0.4, "square"), 0.3],
+    o.start(t0); o.stop(t0 + dur + 0.05);
+  }
+}
+const SOUNDS = { // kind -> [play(at), length in seconds]
+  // critical: air-raid wail, then fast police-style yelp. ~6 s, loud and harsh
+  critical: [(t) => { siren(t, 3.0, 450, 1300, 1.5, 0.9); siren(t + 3.0, 3.0, 600, 1500, 0.3, 0.9); }, 6.0],
+  // warning: two-tone hi-lo siren, ~2.4 s
+  warning: [(t) => siren(t, 2.4, 650, 920, 0.6, 0.75, "hilo"), 2.4],
+  // info: short alert beep pair
+  info: [(t) => { tone(880, t, 0.15, 0.5, "square"); tone(880, t + 0.22, 0.15, 0.5, "square"); }, 0.45],
   // all clear: two steady tones
   ok: [(t) => { tone(587, t, 0.22, 0.35, "triangle"); tone(784, t + 0.25, 0.35, 0.35, "triangle"); }, 0.65],
 };
@@ -83,7 +105,7 @@ function playSound(kind) {
     audio();
     const [play, len] = SOUNDS[kind] || SOUNDS.info;
     const now = audioCtx.currentTime, start = Math.max(0, SOUND.busyUntil - now);
-    if (start > 9) return; // don't build up a long backlog
+    if (start > 12) return; // don't build up a long backlog
     play(start);
     SOUND.busyUntil = now + start + len + 0.25;
   } catch (_) { /* audio blocked until the user interacts with the page */ }
