@@ -215,7 +215,7 @@ class FabSimulator:
         # Keep the demo fleet mostly healthy at start: cap starting wear.
         for m in self.machines.values():
             for comp in m.components.values():
-                comp.age = min(comp.age, 0.45 * comp.life)
+                comp.age = min(comp.age, 0.3 * comp.life)
         self.hour = 0
         self.readings: dict[str, list[dict]] = {mid: [] for mid in self.machines}
         for _ in range(warmup_hours):
@@ -242,7 +242,7 @@ class FabSimulator:
                     del buf[: len(buf) - 500]
         return events
 
-    def inject_fault(self, machine_id: str, component: str, hours_to_failure: float = 40.0) -> None:
+    def inject_fault(self, machine_id: str, component: str, hours_to_failure: float = 30.0) -> None:
         """Start an accelerated failure: the component is now ~hours_to_failure from breaking.
 
         Wear starts moderate and ramps up, like a real developing fault, rather than
@@ -253,10 +253,10 @@ class FabSimulator:
         if component not in COMPONENTS:
             raise ValueError(component)
         comp = self.machines[machine_id].components[component]
-        frac = 0.55  # start at ~17% wear (0.55**3)
+        frac = 0.65  # start at ~27% wear (0.65**3) and ramp to failure
         comp.life = hours_to_failure / (1 - frac)
         comp.age = frac * comp.life
-        comp.severity = max(comp.severity, 1.0)
+        comp.severity = max(comp.severity, 1.2)
 
     def repair(self, machine_id: str, component: str) -> None:
         m = self.machines[machine_id]
