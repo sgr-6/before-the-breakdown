@@ -227,6 +227,8 @@ data/raw/
 models/*.joblib
 models/*.json
 !models/.gitkeep
+# real-data results are shown in the dashboard (the raw data itself is not shipped)
+!models/real_metrics.json
 
 # local-only folders
 dash ref/

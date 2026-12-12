@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -385,8 +386,19 @@ class AskReq(BaseModel):
     history: list[dict] = Field(default_factory=list)
 
 
+_ASK_TIMES: dict[str, list[float]] = {}
+ASK_PER_MINUTE = 12  # protects the shared OpenRouter quota on a public link
+
+
 @app.post("/api/ask")
-def ask(req: AskReq, user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+def ask(req: AskReq, request: Request, user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (request.client.host if request.client
+                                                                              else "?")
+    now = time.time()
+    recent = [t for t in _ASK_TIMES.get(ip, []) if now - t < 60]
+    if len(recent) >= ASK_PER_MINUTE and user["role"] != "admin":
+        raise HTTPException(429, "Too many questions in a minute. Please wait a moment.")
+    _ASK_TIMES[ip] = [*recent, now]
     if req.machine_id:
         check_machine(svc, req.machine_id)
     res = chatbot.ask(svc, user, req.question, req.history, req.machine_id)

@@ -1,0 +1,213 @@
+{
+  "table": [
+    {
+      "dataset_model": "AI4I  LightGBM (+physics feats)",
+      "n": 10000,
+      "pos_rate": 0.0339,
+      "PR-AUC": 0.8842791716298511,
+      "ROC-AUC": 0.9820596694003413,
+      "recall@P>=0.5": 0.8849557522123894
+    },
+    {
+      "dataset_model": "AI4I  LogReg baseline (raw)",
+      "n": 10000,
+      "pos_rate": 0.0339,
+      "PR-AUC": 0.45461148891931197,
+      "ROC-AUC": 0.8966562333305549,
+      "recall@P>=0.5": 0.4631268436578171
+    },
+    {
+      "dataset_model": "SECOM LogReg+select20 (time split)",
+      "n": 471,
+      "pos_rate": 0.055201698513800426,
+      "PR-AUC": 0.11705297760456373,
+      "ROC-AUC": 0.619533275713051,
+      "recall@P>=0.5": 0.0
+    },
+    {
+      "dataset_model": "SECOM LightGBM+select80 (time split)",
+      "n": 471,
+      "pos_rate": 0.055201698513800426,
+      "PR-AUC": 0.07865253954911422,
+      "ROC-AUC": 0.6117545375972342,
+      "recall@P>=0.5": 0.0
+    },
+    {
+      "dataset_model": "SECOM random guess (time split)",
+      "n": 471,
+      "pos_rate": 0.055201698513800426,
+      "PR-AUC": 0.05559272335034677,
+      "ROC-AUC": 0.4837510803802939,
+      "recall@P>=0.5": 0.0
+    },
+    {
+      "dataset_model": "SECOM LogReg+select20 (5-fold CV)",
+      "n": 1567,
+      "pos_rate": 0.06636885768985322,
+      "PR-AUC": 0.15328154097461205,
+      "ROC-AUC": 0.7162705715337295,
+      "recall@P>=0.5": 0.0
+    },
+    {
+      "dataset_model": "Lam etch PCA T2+SPE (unsupervised)",
+      "n": 129,
+      "pos_rate": 0.16279069767441862,
+      "PR-AUC": 0.8621157132950421,
+      "ROC-AUC": 0.9828042328042328,
+      "recall@P>=0.5": 1.0
+    },
+    {
+      "dataset_model": "Lam etch IsolationForest (unsupervised)",
+      "n": 129,
+      "pos_rate": 0.16279069767441862,
+      "PR-AUC": 0.5847114968998924,
+      "ROC-AUC": 0.8827160493827161,
+      "recall@P>=0.5": 0.7619047619047619
+    },
+    {
+      "dataset_model": "PHM2018 24h  LightGBM (unseen tools)",
+      "n": 125687,
+      "pos_rate": 0.04799223467820857,
+      "PR-AUC": 0.046254174220976454,
+      "ROC-AUC": 0.4792221145408434,
+      "recall@P>=0.5": 0.0
+    },
+    {
+      "dataset_model": "PHM2018 24h  Random Forest (unseen tools)",
+      "n": 125687,
+      "pos_rate": 0.04799223467820857,
+      "PR-AUC": 0.07359476644942513,
+      "ROC-AUC": 0.6088033697565737,
+      "recall@P>=0.5": 0.0
+    },
+    {
+      "dataset_model": "PHM2018 24h  Rule: max |z| 6 h deviation",
+      "n": 125687,
+      "pos_rate": 0.04799223467820857,
+      "PR-AUC": 0.050879934498961235,
+      "ROC-AUC": 0.5057995275874372,
+      "recall@P>=0.5": 0.0
+    },
+    {
+      "dataset_model": "PHM2018 6h  LightGBM (unseen tools)",
+      "n": 125687,
+      "pos_rate": 0.012809598446935641,
+      "PR-AUC": 0.013019217256492101,
+      "ROC-AUC": 0.5269504956274147,
+      "recall@P>=0.5": 0.0
+    },
+    {
+      "dataset_model": "PHM2018 6h  Random Forest (unseen tools)",
+      "n": 125687,
+      "pos_rate": 0.012809598446935641,
+      "PR-AUC": 0.019550506269100345,
+      "ROC-AUC": 0.6213717368552497,
+      "recall@P>=0.5": 0.0
+    },
+    {
+      "dataset_model": "PHM2018 6h  Rule: max |z| 6 h deviation",
+      "n": 125687,
+      "pos_rate": 0.012809598446935641,
+      "PR-AUC": 0.015264046187013882,
+      "ROC-AUC": 0.5183786896105439,
+      "recall@P>=0.5": 0.0
+    }
+  ],
+  "extra": {
+    "AI4I failure type (4 classes, single-mode failures)": {
+      "n": 307,
+      "accuracy": 0.9837133550488599,
+      "macro_F1": 0.9790284950169088,
+      "per_class_recall": {
+        "TWF": 0.9302325581395349,
+        "HDF": 0.9905660377358491,
+        "PWF": 1.0,
+        "OSF": 0.9871794871794872
+      }
+    },
+    "SECOM": {
+      "features_after_cleaning": 446,
+      "train_rows": 1096,
+      "test_rows": 471,
+      "test_fail_count": 26
+    },
+    "Lam 9600 etch": {
+      "normal_wafers": 108,
+      "faulty_wafers": 21,
+      "variables": [
+        "BCl3 Flow",
+        "Cl2 Flow",
+        "RF Btm Pwr",
+        "RF Btm Rfl Pwr",
+        "Endpt A",
+        "He Press",
+        "Pressure",
+        "RF Tuner",
+        "RF Load",
+        "RF Phase Err",
+        "RF Pwr",
+        "RF Impedance",
+        "TCP Tuner",
+        "TCP Phase Err",
+        "TCP Impedance",
+        "TCP Top Pwr",
+        "TCP Rfl Pwr",
+        "TCP Load",
+        "Vat Valve"
+      ],
+      "features": "mean+std per variable, main etch",
+      "PCA T2+SPE": {
+        "fault_detection_rate_at_5pct_false_alarms": 0.9523809523809523,
+        "faults_detected": "20 of 21"
+      },
+      "IsolationForest": {
+        "fault_detection_rate_at_5pct_false_alarms": 0.5238095238095238,
+        "faults_detected": "11 of 21"
+      }
+    },
+    "PHM 2018 ion-mill etch (24 h)": {
+      "tools": 20,
+      "tool_hours": 125687,
+      "fault_episodes_24h_positive_rate": 0.04799223467820857,
+      "sensors": [
+        "IONGAUGEPRESSURE",
+        "ETCHBEAMVOLTAGE",
+        "ETCHBEAMCURRENT",
+        "ETCHSUPPRESSORVOLTAGE",
+        "ETCHSUPPRESSORCURRENT",
+        "FLOWCOOLFLOWRATE",
+        "FLOWCOOLPRESSURE",
+        "ETCHGASCHANNEL1READBACK",
+        "ETCHPBNGASREADBACK",
+        "FIXTURETILTANGLE",
+        "ROTATIONSPEED",
+        "ACTUALROTATIONANGLE",
+        "ETCHSOURCEUSAGE"
+      ],
+      "evaluation": "5-fold GroupKFold over tools (unseen tools)",
+      "task": "fault episode (FlowCool cooling system) starts within next 24 h"
+    },
+    "PHM 2018 ion-mill etch (6 h)": {
+      "tools": 20,
+      "tool_hours": 125687,
+      "fault_episodes_24h_positive_rate": 0.012809598446935641,
+      "sensors": [
+        "IONGAUGEPRESSURE",
+        "ETCHBEAMVOLTAGE",
+        "ETCHBEAMCURRENT",
+        "ETCHSUPPRESSORVOLTAGE",
+        "ETCHSUPPRESSORCURRENT",
+        "FLOWCOOLFLOWRATE",
+        "FLOWCOOLPRESSURE",
+        "ETCHGASCHANNEL1READBACK",
+        "ETCHPBNGASREADBACK",
+        "FIXTURETILTANGLE",
+        "ROTATIONSPEED",
+        "ACTUALROTATIONANGLE",
+        "ETCHSOURCEUSAGE"
+      ],
+      "evaluation": "5-fold GroupKFold over tools (unseen tools)",
+      "task": "fault episode (FlowCool cooling system) starts within next 6 h"
+    }
+  }
+}

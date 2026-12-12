@@ -1,4 +1,4 @@
-# CONTEXT: Before the Breakdown (complete project context)
+# CONTEXT: Fore-Sense, formerly "Before the Breakdown" (complete project context)
 
 This file is the single source of truth for what this project is, why it exists, every decision
 taken, how every part is built, every number it produces, how to run and demo it, and what is
@@ -6,6 +6,120 @@ still open. It is written so a teammate, a judge, or another AI assistant can pi
 project cold without reading the code.
 
 Snapshot date: **12 Dec 2026** (Metanoia 2026 hackathon day).
+
+---
+
+## V2 UPDATE: Fore-Sense (read first; supersedes older sections where they differ)
+
+**Name:** the product is now **Fore-Sense**. The repo is still `sgr-6/before-the-breakdown`.
+
+**Sensors (simulator):** there are now 15 sensors. The 6 original ones are temperature, pressure, vibration, rf_power, gas_flow and current. The 9 new ones are:
+
+- reflected_power (W)
+- dc_bias (V)
+- oes_intensity (a.u.)
+- foreline_pressure (mTorr)
+- throttle_valve (%)
+- pump_temp (°C)
+- coolant_flow (L/min)
+- coolant_temp (°C)
+- he_pressure (Torr)
+
+Each part shifts its own sensors:
+
+- pump: pressure, vibration, current, foreline pressure, throttle valve, pump temperature;
+- RF generator: RF power, current, temperature, reflected power, DC bias, OES;
+- chiller: temperature, gas flow, coolant flow, coolant temperature, He pressure.
+
+Load-sensitive symptoms shrink in safe idle. The simulator also models:
+
+- setpoints (`sp_*` columns) that follow the recipe and safe-idle mode;
+- sensor dropouts (NaN) and stuck sensors;
+- ramped hazard excursions for "Simulate anomaly";
+- lots, wafers, actuators (RPM %, heater %, chiller %, gas valve);
+- a simulated clock where `hour % 24` is the time of day; the demo starts at 08:00.
+
+**Features:** these are computed on the deviation (actual − setpoint): 6 stats × 15 sensors = 90 features. `data_quality()` flags missing and stuck sensors.
+
+**Models (version 4):** the time split now has a 24 h purge gap.
+
+- LightGBM classifier with tuned regularisation (`LGB_CLF`), plus isotonic calibration kept only if it improves held-out Brier.
+- New `MSPCModel`: PCA T² + SPE, a percentile against healthy data, shown as "anomaly (MSPC)".
+- Random Forest comparison.
+- Model registry in `models/registry.json`.
+
+Test results:
+
+| Model | PR-AUC | ROC-AUC |
+|---|---|---|
+| LGBM | 0.748 | 0.932 |
+| Random Forest | 0.773 | 0.936 |
+| Rule | 0.717 | 0.919 |
+| MSPC | 0.469 | 0.853 |
+| IsolationForest | 0.393 | 0.823 |
+
+Other model results:
+
+- part accuracy: 0.925;
+- RUL MAE: 25.2 h (16.7 h in the last 72 h);
+- conformal coverage: 84.2 %, with a mean width of 84 h.
+
+**Real data:**
+
+- **Lam 9600 etch** (`data/raw/lam_etch/MACHINE_Data.mat`): PCA T² + SPE with out-of-fold thresholds detects 20 of 21 faults at 5 % false alarms on unseen normal wafers (ROC 0.983). IsolationForest detects 11 of 21.
+- **PHM 2018 ion-mill etch:** the 5 GB archive is streamed by `scripts/phm2018_prepare.py` into hourly mean / std per tool (`data/processed/`, 20 tools, about 125k tool-hours, 1,236 FlowCool fault records). Task: a fault episode starts within the next 24 h (or 6 h), evaluated with 5-fold GroupKFold over tools. Results:
+  - Random Forest: ROC 0.61, PR-AUC 0.074 vs 0.048 random;
+  - LightGBM: at chance.
+
+  This is an honest negative result for unseen tools at hourly resolution.
+
+**New backend layout:**
+
+- `src/pdm/config.py`: `.env` loader and `Settings`.
+- `src/pdm/api/service.py`: FleetService, the live logic.
+- `src/pdm/api/app.py`: routes only.
+- `src/pdm/api/auth.py`: OTP, sessions, roles.
+- `src/pdm/api/mailer.py`: Gmail SMTP with HTML templates.
+- `src/pdm/api/chatbot.py`: OpenRouter, key rotation, 16 tools, offline fallback. It replaces `assistant.py` and Ollama.
+- `src/pdm/ops/`: `store.py` (SQLite audit), `alerts.py`, `playbook.py`, `technicians.py`, `mitigation.py`.
+- `config/admins.json`: positions; only the Plant Manager has an email (plant.manager@example.com).
+- `config/technicians.json`: 5 technicians.
+
+**Alerts:** the alert engine covers:
+
+- hazard limits, high-side and low-side (coolant flow), for temperature, vibration, pressure, current, reflected power, foreline pressure, pump temperature, coolant temperature and coolant flow;
+- predicted failure (risk);
+- fleet failure rate (2 or more in 48 h) and 2 or more tools at high risk at once;
+- sensor health and drift.
+
+It uses debounce for critical alerts, a hold period before clearing, and acknowledgement. Critical alerts are emailed, rate-limited.
+
+**Auto-dispatch (`AUTO_DISPATCH`):** jobs are created without anyone clicking:
+
+- medium risk: P2 preventive job;
+- high risk: P1 repair, upgrading any lower-priority job not yet started;
+- hazard: P2 inspection;
+- sensor fault: P3 inspection.
+
+Each one shows a toast and is written to the audit log.
+
+**Auto-Protection:** it triggers on high risk or a critical hazard, then:
+
+1. holds the lot;
+2. switches to safe idle (RPM 60 %, heater 40 %, chiller 100 %, gas valve closed);
+3. saves telemetry as CSV;
+4. extends the countdown (wear at 0.57×);
+5. raises a P1 work order (parts lead time 6 h).
+
+Protection is released automatically when the work order completes.
+
+**Dashboard (Netdata-style, offline):** the views are overview (hex fleet map, KPI tiles with sparklines, gauges, tool table), machine detail (15 sensor charts with learned-normal bands and an anomaly ribbon), anomaly timeline, alerts, work orders and crew, Auto-Protection, assistant (markdown), planner, models and audit. Alert sounds match the severity, and there is a mute button.
+
+**Hosting:** `Dockerfile` (trains during the build), `render.yaml` (auto-deploy on push), `requirements-server.txt`.
+
+**Secrets:** `.env` (gitignored) holds the OpenRouter keys. One of the 5 pasted keys returns 401 and is skipped automatically. `SMTP_PASSWORD` is still empty, so OTP codes go to the server log while `PDM_DEV_OTP=true`.
+
+**Tests:** 16 pytest tests covering roles, OTP rules, alert debounce, auto-protection, auto-dispatch, the work-order lifecycle and the offline assistant. `ruff` is clean.
 
 ---
 

@@ -1,11 +1,21 @@
-# Before the Breakdown
+# Fore-Sense
 
-Predictive maintenance for semiconductor fab equipment (Metanoia 2026, PS 03).
+**See failures before they happen.** Predictive maintenance for semiconductor fab equipment
+(Metanoia 2026, PS 03 "Before the Breakdown").
 
-A live fleet of plasma-etch tools: the system spots unusual behaviour, estimates the chance
-of failure in the next 24 h, predicts remaining useful life (RUL) with a calibrated range,
-names the likely failing part, explains why in plain English, and plans repairs
-(fix now vs wait for the planned shutdown) with the expected cost saved.
+A live fleet of plasma-etch tools, each watched through 15 sensors. Fore-Sense:
+
+- spots unusual behaviour against each tool's *learned normal*;
+- estimates the chance of failure in the next 24 h;
+- predicts remaining useful life (RUL) with a calibrated range;
+- names the likely failing part and explains why in plain English.
+
+It then **acts before the failure**:
+
+- gives preventive measures for the current wear stage;
+- **requests a technician automatically**;
+- in **Auto-Protection (self-healing) mode**, holds the lot, drops the tool to safe idle, opens the chiller to 100 %, closes the gas valves, saves telemetry and stretches the time to breakdown;
+- plans repairs (fix now vs wait for the planned shutdown) with the expected cost saved.
 
 ## Run it
 
@@ -15,82 +25,132 @@ UV_HTTP_TIMEOUT=300 uv pip install --python .venv -r requirements.txt
 ```
 
 ```bash
-.venv/bin/python scripts/train.py            # trains all models (~10 s), prints simulator metrics
+cp .env.example .env       # then fill in OPENROUTER_API_KEYS and (optional) SMTP_PASSWORD
 ```
 
 ```bash
-.venv/bin/python scripts/validate_real.py    # real-data metrics (AI4I 2020 + SECOM)
+.venv/bin/python scripts/train.py            # trains all models (~45 s), prints simulator metrics
 ```
 
 ```bash
-.venv/bin/uvicorn pdm.api.app:app --app-dir src --port 8000
+.venv/bin/uvicorn pdm.api.app:app --app-dir src --host 0.0.0.0 --port 8000
 ```
 
-Open http://localhost:8000. The simulation advances one simulated hour per second
-(`TICK_SECONDS=1`); use the speed buttons, **Pause**, and **Step +1 h** to walk through it hour by hour.
+Open http://localhost:8000. Other devices on the same Wi-Fi can open `http://<this-laptop-ip>:8000`
+(find the IP with `hostname -I`). The simulation advances one simulated hour per second; use the
+speed buttons, **Pause** and **+1 h** to walk through it hour by hour.
 
 ```bash
 .venv/bin/python -m pytest -q && .venv/bin/ruff check src scripts tests
 ```
 
-Real data goes in `data/raw/` (gitignored):
-`data/raw/ai4i2020/ai4i2020.csv` ([AI4I 2020](https://archive.ics.uci.edu/static/public/601/ai4i+2020+predictive+maintenance+dataset.zip)) and
-`data/raw/secom/secom.data`, `secom_labels.data` ([SECOM](https://archive.ics.uci.edu/static/public/179/secom.zip)).
+### Settings (`.env`)
 
-## Demo script
+| Variable | What it does |
+|---|---|
+| `OPENROUTER_API_KEYS` | Comma-separated OpenRouter keys. They are rotated: a rate-limited key cools down and an invalid key is skipped. If none work, an offline assistant answers. |
+| `OPENROUTER_MODELS` | Models tried in order (free, tool-calling models by default). |
+| `SMTP_USER`, `SMTP_PASSWORD` | Gmail account plus its **App Password** (Google Account > Security > 2-Step Verification > App passwords). Used for admin OTP codes and critical-alert emails. |
+| `PDM_DEV_OTP` | `true` prints sign-in codes in the server log while email isn't set up. Keep it `false` on a public server. |
+| `AUTO_DISPATCH` | Request technicians automatically (default `true`). |
+| `DEMO_CONTROLS` | Allow anyone to inject demo faults (default `true`). |
 
-1. Fleet is green. Pick a tool, click **Break chiller** (or pump / RF generator).
-2. Within roughly 10-22 simulated hours its risk climbs to MEDIUM then HIGH, the chiller is named as the
-   likely part, and the reasons read like "chamber temperature level over last 6 h"; those sensor charts
-   are highlighted.
-3. Press **Plan**: OR-Tools schedules repairs with limited technicians and shows the expected
-   saving versus letting the parts run to failure.
-4. Press **Repair … now**, or let it fail and watch the events log say whether it was flagged in advance.
+Admin positions and their emails are in `config/admins.json`; the technician roster is in `config/technicians.json`.
+
+## Who sees what
+
+| | Technician (no sign-in) | Admin (emailed one-time code) |
+|---|---|---|
+| Fleet, sensors, alerts, anomalies | yes | yes |
+| Work orders: create / start / done, preventive playbook, assistant | yes | yes |
+| Costs, planner, cancel work orders | no | yes |
+| Auto-Protection and Auto-dispatch switches | no | yes |
+| Models and datasets, retrain, audit log | no | yes |
+
+Role checks are enforced on the server, not only hidden in the UI.
+
+To sign in as an admin, pick a position (for example Plant Manager). A 6-digit code, valid for 5 minutes, is emailed to that position's address. The code is stored only as a salted hash. Limits: one resend every 30 s, 5 codes per 15 min, 5 wrong attempts. The session lives in an HttpOnly, SameSite=strict cookie.
+
+## Demo script (about 3 minutes)
+
+1. **Overview**: the fleet map is green, the KPI tiles and gauges look healthy.
+2. Open **Auto-Protection** and press **🔥 High chamber temperature** on a tool. A critical alert sounds (a two-tone siren; warnings get two beeps and info gets a chime). Within a few simulated hours:
+   - the hazard alert fires;
+   - Auto-Protection engages and the action log shows hold lot → safe idle → chiller 100 % / valves closed → telemetry saved → *time to breakdown 61 h → 106 h* → P1 work order assigned to a named technician.
+3. **Work orders & crew**: the technician goes assigned → en route → working. While they work the tool is down for a *planned* stop. Afterwards production resumes on its own and the KPI *failures prevented* goes up.
+4. **Machine detail**: 15 sensor charts with learned-normal bands and a red anomaly ribbon, risk and RUL over time, likely part, plain-English reasons, and preventive actions with **Schedule** buttons.
+5. **Assistant**: try "What was the vibration of ETCH-04 5 hours ago?", "Which tool needs attention first and what does a repair cost now vs at the shutdown?" or "Schedule repair for ETCH-05". It calls live tools and can create work orders.
+6. Sign in as an admin to show the planner, costs, model quality on real data and the audit log.
 
 ## How it works
 
 | Piece | Where | Method |
 |---|---|---|
-| Fab simulator | `src/pdm/data/simulator.py` | Etch tools with pump / RF generator / chiller wearing out (lifetimes 150-600 h, accelerating wear); each part shifts its own sensors; day-cycle, recipe changes and sensor glitches as nuisance variation |
-| Features | `src/pdm/data/features.py` | Per tool: 6 h and 24 h rolling mean / std, 24 h slope, 6 h-vs-24 h shift. Same code for training and live |
-| Anomaly | `models/train.py` | IsolationForest on healthy data, scored as a percentile of healthy behaviour |
-| 24 h failure risk | `models/train.py` | LightGBM classifier, threshold picked on a calibration slice for ~80% recall, compared with a threshold-rule baseline |
-| Likely part | `models/train.py` | LightGBM multiclass |
-| RUL + 80% range | `models/train.py` | LightGBM quantile regression (sorted so quantiles never cross) + split-conformal calibration |
-| Reasons | `models/inference.py` | LightGBM `pred_contrib` (TreeSHAP) mapped to plain English; shown only when risk isn't low |
-| Planner | `models/planner.py` | Expected cost of fixing now vs waiting for the shutdown; CP-SAT assigns repair slots under technician limits |
-| Assistant | `api/assistant.py` | `POST /api/ask` calls Ollama `/api/chat` (`OLLAMA_URL`, `OLLAMA_MODEL`, default `qwen3:8b`), grounded on live model output; can draft a work order; returns 503 when Ollama is offline |
-| Drift | `models/inference.py` | KS test of recent live features vs training data |
+| Fab simulator | `src/pdm/data/simulator.py` | 3 wearing parts (vacuum pump, RF generator, chiller) with accelerating wear. 15 sensors, each with a setpoint; every part shifts its own sensors. Also simulated: recipe changes, day cycle, glitches, **sensor dropouts and stuck sensors**, safe-idle mode, lots and wafers. |
+| Features | `src/pdm/data/features.py` | Built on the *deviation from setpoint* (FDC style): 6 h / 24 h mean and std, 24 h slope, 6 h-vs-24 h shift, giving 90 features. The same code runs in training and live. Also data-quality checks. |
+| 24 h failure risk | `models/train.py` | LightGBM with isotonic calibration (kept only if it improves the Brier score). Compared against Random Forest and a threshold rule. |
+| Anomaly | `models/train.py` | PCA Hotelling T² + SPE (MSPC, the standard fab FDC method) and an IsolationForest on healthy data. |
+| Likely part / RUL | `models/train.py` | LightGBM multiclass; LightGBM quantiles + split-conformal 80 % range. |
+| Reasons | `models/inference.py` | TreeSHAP contributions mapped to plain English with direction ("rising"). |
+| Alerts | `ops/alerts.py` | Safety limits (high and low side), predicted failure, fleet failure rate, several tools at high risk at once, sensor health, data drift. Includes debounce, hysteresis, acknowledgement, sounds, desktop notifications and email. |
+| Preventive playbook | `ops/playbook.py` | For each part and stage (watch / early / urgent): actions with duration, cost and effect, plus symptoms, root causes, safety notes and parts. |
+| Technicians | `ops/technicians.py` | Dispatch by skill, shift, workload and bay; off-shift seniors are called in for P1 jobs. Work-order lifecycle. **Auto-dispatch** raises jobs without anyone clicking. |
+| Auto-Protection | `ops/mitigation.py` | Self-healing sequence with a timestamped action log; wear slows to 57 %, so the countdown grows about 1.75×. |
+| Planner | `models/planner.py` | OR-Tools CP-SAT: repair slots under technician limits, minimising expected cost. |
+| Assistant | `api/chatbot.py` | OpenRouter with key rotation and model fallback; 16 tools over live data, datasets and models; can schedule work; role-aware; offline fallback. |
+| Audit | `ops/store.py` | SQLite log of sign-ins, acknowledgements, work orders and setting changes. |
 
-All splits are **by time**, never random: train on the first 60% of hours, calibrate on the next 15%,
-test on the last 25%.
+All model splits are **by time**, with a 24 h purge gap between train / calibration / test, so no label leaks across the boundary.
 
 ## Results
 
-### Simulator (40 tools x 3000 h, time-split test slice)
+### Simulator (40 tools x 3000 h, later-in-time test slice)
 
 | Model | PR-AUC | ROC-AUC | Precision | Recall |
 |---|---|---|---|---|
-| LightGBM 24 h failure risk | 0.66 | 0.91 | 0.57 | 0.79 |
-| Threshold rule (max z of 6 h means) | 0.60 | 0.88 | 0.51 | 0.78 |
-| IsolationForest (unsupervised) | 0.41 | 0.80 | | |
+| LightGBM 24 h failure risk (live model) | 0.748 | 0.932 | 0.59 | 0.83 |
+| Random Forest | 0.773 | 0.936 | 0.59 | 0.82 |
+| Threshold rule (max \|z\| of 6 h deviation) | 0.717 | 0.919 | 0.54 | 0.83 |
+| PCA T² + SPE (unsupervised) | 0.469 | 0.853 | | |
+| IsolationForest (unsupervised) | 0.393 | 0.823 | | |
 
-Positive rate 19%. Likely part accuracy 90% in the last 24 h before failure. RUL MAE 31 h (21 h in the
-last 72 h). 80% interval coverage: raw quantiles 64%, after conformal calibration 77%.
+Positive rate 18 %. Moving from 6 to 15 sensors raised PR-AUC from 0.689 to 0.748. Other results:
 
-**These simulator numbers are inflated**: we wrote the simulator, so the fault patterns are cleaner
-than a real fab. The real-data numbers below are the honest ones.
+- likely part: accuracy 92.5 % in the last 24 h before failure;
+- RUL MAE: 25 h overall, 17 h in the last 72 h;
+- 80 % interval coverage: 84 % after conformal calibration (69 % raw).
+
+**These numbers are optimistic** because we wrote the simulator. Random Forest is slightly ahead here; the live model stays LightGBM because of its fast TreeSHAP explanations.
 
 ### Real data (`scripts/validate_real.py`)
 
 | Dataset / model | PR-AUC | ROC-AUC | Random PR-AUC |
 |---|---|---|---|
-| AI4I 2020, LightGBM + physics features (5-fold CV) | 0.88 | 0.98 | 0.03 |
-| AI4I 2020, logistic regression baseline | 0.46 | 0.90 | 0.03 |
-| SECOM (real semiconductor line), LogReg + 20 selected sensors, **time split** | 0.12 | 0.62 | 0.06 |
-| SECOM, same model, shuffled 5-fold CV | 0.15 | 0.72 | 0.07 |
+| **Lam 9600 plasma etcher**, PCA T² + SPE, unseen normal wafers | 0.86 | 0.98 | 0.16 |
+| Lam 9600, IsolationForest | 0.59 | 0.88 | 0.16 |
+| AI4I 2020, LightGBM + physics features | 0.88 | 0.98 | 0.03 |
+| SECOM (real fab line), LogReg + 20 sensors, time split | 0.12 | 0.62 | 0.06 |
+| PHM 2018 ion-mill etch (20 tools), Random Forest, unseen tools, 24 h | 0.07 | 0.61 | 0.05 |
+| PHM 2018, LightGBM, unseen tools, 24 h | 0.05 | 0.48 | 0.05 |
 
-AI4I failure-type classification (tool wear / heat / power / overstrain): 98% accuracy, macro-F1 0.98.
-Caveat: AI4I is itself a synthetic benchmark whose labels follow physical rules, so it is easy.
-SECOM is the real fab data and it is hard: about 2x better than random on PR-AUC when trained on the
-past and tested on the future. That is the honest level for wafer-level pass/fail from noisy sensors.
+- **Lam 9600 etch:** the MSPC method we run live catches **20 of 21 real etch faults at 5 % false alarms**.
+- **PHM 2018:** predicting cooling-system faults a day ahead on *tools the model never saw*, from hourly averages, is barely above chance. This is the honest limit of that setup; the competition winners used the full 4-second data and tool-specific models.
+
+Real data goes in `data/raw/` (gitignored):
+
+- AI4I 2020: `data/raw/ai4i2020/ai4i2020.csv`
+- SECOM: `data/raw/secom/`
+- Lam etch: `data/raw/lam_etch/MACHINE_Data.mat` (Eigenvector)
+- PHM 2018: `data/raw/phm2018/phm_data_challenge_2018.tar.gz`. Pre-process it with `scripts/phm2018_prepare.py`.
+
+## Hosting (auto-deploy on every push)
+
+The repo includes a `Dockerfile` and a Render Blueprint (`render.yaml`). Set it up once:
+
+1. Sign in at https://render.com with GitHub.
+2. Choose **New + → Blueprint** and pick this repository.
+3. In the service's **Environment** tab, set `OPENROUTER_API_KEYS` and `SMTP_PASSWORD`.
+
+After that, every push to `main` rebuilds and redeploys automatically. The free plan sleeps after about 15 minutes idle; the first visit then takes about a minute to wake it.
+
+Not suitable: Vercel and Netlify. They run serverless functions, and Fore-Sense needs an always-on background simulation loop.

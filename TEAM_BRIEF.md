@@ -1,6 +1,47 @@
-# Team brief: our project in simple words
+# Team brief: Fore-Sense in simple words
 
 Read this first. It takes about 10 minutes. (For every technical detail, see `CONTEXT.md`.)
+
+---
+
+## New in version 2 (read this if you saw version 1)
+
+Our product now has a name: **Fore-Sense** ("see failures before they happen").
+
+- **More eyes on every machine.** Each tool now has 15 sensors instead of 6. The new ones include
+  pump temperature, foreline pressure, coolant flow and temperature, and RF reflected power.
+  Each one is tied to the part it watches. With more sensors the AI predicts better
+  (score 0.69 → 0.75), names the right broken part more often (89 % → 93 %) and guesses the
+  time left more accurately.
+- **Two kinds of users.**
+  - Technicians open the dashboard with no password and see only what they need to repair.
+  - Managers sign in by choosing their position (Plant Manager, ...). A 6-digit code is emailed
+    to them. Only managers see money, the planner, the model scores and the audit log.
+- **It calls the technician by itself.** When a machine starts wearing out, Fore-Sense creates a
+  job and picks the best technician: right skill, on shift, free, nearest. You can watch them go
+  from assigned to on the way to working to done.
+- **Self-healing mode (Auto-Protection).** If a machine is about to break, or gets dangerously hot
+  or shaky, the software:
+  - finishes the current wafer and stops new ones;
+  - slows the motors and lowers the power;
+  - runs the chiller at full and closes the gas valves;
+  - saves the data for engineers.
+
+  The machine then wears more slowly, so the countdown grows (for example "61 h → 106 h"), and a
+  technician is called. Every step appears in a timestamped log.
+- **Preventive measures.** For each warning stage the screen says what to do *before* it breaks
+  (change pump oil, clean the heat exchanger, retune the RF match...), how long it takes and what
+  it costs. One click books it.
+- **Alarms you can hear.** Critical sounds like a siren and repeats until someone acknowledges it.
+  Warnings give two beeps and info gives a soft chime. Critical alerts can also be emailed to managers.
+- **A smarter assistant.** It runs on OpenRouter AI with 5 keys that take turns. You can ask
+  anything, for example "vibration of ETCH-04 five hours ago", "what does fixing it cost" or
+  "book a repair". It looks up the live data itself, and still works offline for common questions.
+- **Tested on real factory data.** On a real Lam 9600 etch machine our method caught 20 of 21 real
+  faults with only 5 % false alarms. On the hard PHM 2018 data (machines the model never saw, a
+  day ahead) it is only a little better than guessing, and we say so honestly.
+- **Online hosting.** The app is ready for Render: every push to GitHub updates the website
+  automatically.
 
 ---
 
