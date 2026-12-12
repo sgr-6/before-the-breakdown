@@ -157,7 +157,9 @@ class FleetService:
                 comp.age = max(0.0, comp.age - wo.restore * comp.life)
             if wo.replace or wo.restore:
                 self.alerts.clear_machine(mid, h)
-                if wo.priority <= 2 or risk_level != "low":
+                # a failure counts as prevented only when a worn part was replaced before it broke
+                # (at most once per wear cycle); light preventive jobs are not counted
+                if wo.replace and (wo.priority <= 2 or risk_level != "low"):
                     self.prevented.append({"hour": h, "machine_id": mid, "component": wo.component,
                                            "work_order": wo.id, "kind": wo.kind})
             if self.mitigation.state(mid).engaged and (wo.replace or wo.restore):
@@ -317,8 +319,19 @@ class FleetService:
             if r["risk_level"] == "high" and not any(w.priority == 1 and w.component == comp for w in open_jobs):
                 req = (comp, "repair", 1, f"24 h failure warning ({r['risk']:.0%})")
             elif r["risk_level"] == "medium" and not any(w.component == comp for w in open_jobs):
-                req = (comp, "preventive", 2, f"early wear detected ({r['risk']:.0%} risk)")
-            elif not open_jobs:
+                h = self.sim.hour
+                recent = [w for w in self.dispatcher.orders.values()
+                          if w.machine_id == mid and w.component == comp and w.status == "completed"
+                          and w.completed_hour is not None and h - w.completed_hour < 48]
+                if any(w.replace for w in recent):
+                    continue  # part was just replaced: give the 24 h feature windows time to settle
+                if recent:  # preventive work already done and wear still shows: escalate to replacement
+                    req = (comp, "repair", 2, f"wear persists after {recent[-1].id} ({r['risk']:.0%} risk)")
+                else:
+                    req = (comp, "preventive", 2, f"early wear detected ({r['risk']:.0%} risk)")
+            elif not open_jobs and not any(w.machine_id == mid and w.status == "completed"
+                                           and w.completed_hour is not None and self.sim.hour - w.completed_hour < 12
+                                           for w in self.dispatcher.orders.values()):
                 hz = next((a for a in self.alerts.active.values() if a.machine_id == mid and a.category == "hazard"),
                           None)
                 si = next((a for a in self.alerts.active.values() if a.machine_id == mid and a.category == "sensor"),
