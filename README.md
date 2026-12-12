@@ -50,7 +50,9 @@ speed buttons, **Pause** and **+1 h** to walk through it hour by hour.
 |---|---|
 | `OPENROUTER_API_KEYS` | Comma-separated OpenRouter keys. They are rotated: a rate-limited key cools down and an invalid key is skipped. If none work, an offline assistant answers. |
 | `OPENROUTER_MODELS` | Models tried in order (free, tool-calling models by default). |
-| `SMTP_USER`, `SMTP_PASSWORD` | Gmail account plus its **App Password** (Google Account > Security > 2-Step Verification > App passwords). Used for admin OTP codes and critical-alert emails. |
+| `GMAIL_RELAY_URL`, `GMAIL_RELAY_SECRET` | **Recommended email route.** Deploy `scripts/gmail_relay.gs` as a Google Apps Script web app; mail is sent from your Gmail over HTTPS. This works on Render's free plan, which blocks SMTP ports. |
+| `BREVO_API_KEY`, `MAIL_FROM` | Alternative HTTPS route through the Brevo transactional email API (300 mails/day free). |
+| `SMTP_USER`, `SMTP_PASSWORD` | Gmail SMTP with an **App Password**. It only works where ports 465/587 are open, so not on the Render free plan. |
 | `PDM_DEV_OTP` | `true` prints sign-in codes in the server log while email isn't set up. Keep it `false` on a public server. |
 | `AUTO_DISPATCH` | Request technicians automatically (default `true`). |
 | `DEMO_CONTROLS` | Allow anyone to inject demo faults (default `true`). |

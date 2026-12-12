@@ -1,8 +1,11 @@
-"""Email delivery through Gmail SMTP (SSL, port 465) using an App Password.
+"""Email delivery for OTP codes and critical alerts. Three transports, first configured wins:
 
-Why Gmail SMTP: it is free, needs no domain verification, and the mail really comes
-from the configured Gmail address (SMTP_USER). Transactional services (SendGrid,
-Resend, Brevo) need a verified sending domain to send professionally.
+1. Gmail relay (GMAIL_RELAY_URL + GMAIL_RELAY_SECRET): a tiny Google Apps Script web app
+   (scripts/gmail_relay.gs) that sends from your own Gmail over HTTPS. Free, ~100 mails/day,
+   mail genuinely comes from the Gmail account, and it works where SMTP ports are blocked.
+2. Brevo API (BREVO_API_KEY + MAIL_FROM): transactional email service over HTTPS, 300 mails/day free.
+3. Gmail SMTP (SMTP_USER + SMTP_PASSWORD App Password), ports 465 then 587. Blocked on Render's
+   free plan and on many campus networks.
 
 Every message is multipart (plain text + HTML) so it renders in any client and is
 less likely to be marked as spam.
@@ -17,6 +20,8 @@ from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
+import httpx
+
 from pdm.config import settings
 
 BRAND = "#00ab44"
@@ -26,9 +31,43 @@ class EmailNotConfigured(RuntimeError):
     pass
 
 
+class EmailSendError(RuntimeError):
+    pass
+
+
 def send(to: str, subject: str, text: str, html_body: str) -> None:
-    if not settings.email_configured:
-        raise EmailNotConfigured("SMTP_USER / SMTP_PASSWORD are not set in .env")
+    transport = settings.mail_transport
+    if transport is None:
+        raise EmailNotConfigured("No email transport configured in .env")
+    if transport == "gmail-relay":
+        return _send_gmail_relay(to, subject, text, html_body)
+    if transport == "brevo":
+        return _send_brevo(to, subject, text, html_body)
+    return _send_smtp(to, subject, text, html_body)
+
+
+def _send_gmail_relay(to, subject, text, html_body):
+    r = httpx.post(settings.gmail_relay_url, follow_redirects=True, timeout=30, json={
+        "secret": settings.gmail_relay_secret, "to": to, "subject": subject, "text": text, "html": html_body,
+        "name": settings.mail_from_name})
+    try:
+        ok = r.status_code == 200 and r.json().get("ok")
+    except ValueError:
+        ok = False
+    if not ok:
+        raise EmailSendError(f"Gmail relay failed (HTTP {r.status_code}): {r.text[:150]}")
+
+
+def _send_brevo(to, subject, text, html_body):
+    r = httpx.post("https://api.brevo.com/v3/smtp/email", timeout=30,
+                   headers={"api-key": settings.brevo_api_key, "accept": "application/json"},
+                   json={"sender": {"name": settings.mail_from_name, "email": settings.mail_from},
+                         "to": [{"email": to}], "subject": subject, "textContent": text, "htmlContent": html_body})
+    if r.status_code >= 300:
+        raise EmailSendError(f"Brevo failed (HTTP {r.status_code}): {r.text[:150]}")
+
+
+def _send_smtp(to, subject, text, html_body):
     msg = EmailMessage()
     msg["From"] = formataddr((settings.mail_from_name, settings.smtp_user))
     msg["To"] = to

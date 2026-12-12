@@ -15,6 +15,10 @@ services:
         value: your-address@gmail.com
       - key: SMTP_PASSWORD         # Gmail App Password, set in the Render dashboard
         sync: false
+      - key: GMAIL_RELAY_URL       # Apps Script web app URL (Render free plan blocks SMTP ports)
+        sync: false
+      - key: GMAIL_RELAY_SECRET
+        sync: false
       - key: MAIL_FROM_NAME
         value: "Fore-Sense · Fab Monitoring"
       - key: EMAIL_CRITICAL_ALERTS

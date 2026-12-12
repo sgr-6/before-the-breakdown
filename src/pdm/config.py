@@ -72,6 +72,11 @@ class Settings:
     smtp_user = env("SMTP_USER", "")
     smtp_password = env("SMTP_PASSWORD", "")
     mail_from_name = env("MAIL_FROM_NAME", "Fore-Sense · Fab Monitoring")
+    # HTTPS mail transports (work where SMTP ports are blocked, e.g. Render free plan, campus Wi-Fi)
+    gmail_relay_url = env("GMAIL_RELAY_URL", "")  # Google Apps Script web app (scripts/gmail_relay.gs)
+    gmail_relay_secret = env("GMAIL_RELAY_SECRET", "")
+    brevo_api_key = env("BREVO_API_KEY", "")
+    mail_from = env("MAIL_FROM", "") or env("SMTP_USER", "")  # sender address for Brevo
     email_critical_alerts = env_bool("EMAIL_CRITICAL_ALERTS", True)
     # Auth
     auto_dispatch = env_bool("AUTO_DISPATCH", True)  # request technicians automatically
@@ -80,8 +85,18 @@ class Settings:
     otp_minutes = float(env("OTP_MINUTES", "5"))
 
     @property
+    def mail_transport(self) -> str | None:
+        if self.gmail_relay_url and self.gmail_relay_secret:
+            return "gmail-relay"
+        if self.brevo_api_key and self.mail_from:
+            return "brevo"
+        if self.smtp_user and self.smtp_password:
+            return "smtp"
+        return None
+
+    @property
     def email_configured(self) -> bool:
-        return bool(self.smtp_user and self.smtp_password)
+        return self.mail_transport is not None
 
 
 settings = Settings()

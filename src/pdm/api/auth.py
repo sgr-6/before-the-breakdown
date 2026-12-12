@@ -88,7 +88,10 @@ class AuthManager:
                 if isinstance(e, smtplib.SMTPAuthenticationError):
                     reason = "Gmail rejected the sender's App Password (check SMTP_PASSWORD)."
                 elif isinstance(e, smtplib.SMTPServerDisconnected | OSError):
-                    reason = "The mail server could not be reached; this network may block email sign-in."
+                    reason = ("The mail server could not be reached (SMTP ports blocked here). Use the Gmail "
+                              "relay or Brevo over HTTPS - see README.")
+                elif isinstance(e, mailer.EmailSendError):
+                    reason = str(e)
                 else:
                     reason = f"Sending failed ({type(e).__name__})."
                 if not settings.dev_otp:
