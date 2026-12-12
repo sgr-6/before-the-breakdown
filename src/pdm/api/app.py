@@ -445,7 +445,13 @@ def healthz():
 
 
 @app.get("/")
-def index():
+def landing():
+    """Welcome screen: pick a role (technician / manager with emailed code), then enter /app."""
+    return FileResponse(DASHBOARD / "landing.html")
+
+
+@app.get("/app")
+def dashboard():
     return FileResponse(DASHBOARD / "index.html")
 
 

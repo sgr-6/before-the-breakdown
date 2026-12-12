@@ -155,13 +155,15 @@ async function loadMe() {
 function renderWho() {
   const m = S.me, w = $("#who");
   if (m.role === "admin") {
-    w.innerHTML = `<span class="role admin">ADMIN</span><div><b>${esc(m.name)}</b></div><div class="muted">${esc(m.email || "")}</div><button class="ghost small" id="logout" style="margin-top:8px">Sign out</button>`;
-    $("#logout").onclick = async () => { await post("/api/auth/logout"); await loadMe(); go("overview"); };
+    w.innerHTML = `<span class="role admin">ADMIN</span><div><b>${esc(m.name)}</b></div><div class="muted">${esc(m.email || "")}</div><button class="ghost small" id="logout" style="margin-top:8px">Sign out</button>
+      <a href="/" class="muted hint" style="display:block;margin-top:8px">⇄ Switch role</a>`;
+    $("#logout").onclick = async () => { await post("/api/auth/logout"); location.href = "/"; };
   } else {
     const opts = S.techs.map((t) => `<option value="${esc(t.id)}" ${m.technician_id === t.id ? "selected" : ""}>${esc(t.name)}</option>`).join("");
     w.innerHTML = `<span class="role">TECHNICIAN</span><div class="muted">Repair &amp; maintenance view</div>
       <select id="iam"><option value="">I am… (optional)</option>${opts}</select>
-      <button class="primary small" id="adminIn" style="width:100%">Admin sign-in</button>`;
+      <button class="primary small" id="adminIn" style="width:100%">Admin sign-in</button>
+      <a href="/" class="muted hint" style="display:block;margin-top:8px">⇄ Switch role</a>`;
     $("#iam").onchange = async (e) => { await post("/api/auth/technician", { technician_id: e.target.value || null }); await loadMe(); };
     $("#adminIn").onclick = openLogin;
   }
@@ -384,14 +386,15 @@ async function vMachine() {
   if (!box.children.length) {
     const order = ["chamber", "pump", "rf", "chiller", "electrical"];
     const keys = Object.keys(SENSOR_NAME).sort((a, b) => order.indexOf(hist.groups[a]) - order.indexOf(hist.groups[b]));
-    box.innerHTML = keys.map((s) => `<div class="sensor"><div class="sh"><span>${esc(SENSOR_NAME[s])} <span class="badge">${GROUP_NAME[hist.groups[s]]}</span></span><b id="sv-${s}"></b></div><canvas id="sc-${s}"></canvas></div>`).join("");
+    box.innerHTML = keys.map((s) => `<div class="sensor" data-g="${hist.groups[s]}"><div class="sh"><span>${esc(SENSOR_NAME[s])} <span class="badge">${GROUP_NAME[hist.groups[s]]}</span></span><b id="sv-${s}"></b></div><canvas id="sc-${s}"></canvas></div>`).join("");
   }
   Object.keys(SENSOR_NAME).forEach((s) => {
     const v = m.sensors[s], u = hist.units[s], bits = hist.anomaly_bits[s];
     const out = bits.slice(-6).some((b) => b);
     $(`#sv-${s}`).innerHTML = `${v == null ? '<span style="color:var(--amber)">no data</span>' : v.toFixed(2) + " " + esc(u)} <span class="muted">sp ${m.setpoints[s].toFixed(1)}</span> ${out ? '<span class="badge critical">anomalous</span>' : ""}`;
     const cv = $(`#sc-${s}`);
-    lineChart(cv, hist.hour, [{ name: SENSOR_NAME[s], data: hist.sensors[s], color: out ? css("--amber") : css("--green2") }, { name: "setpoint", data: hist.setpoints[s], color: css("--dim"), dash: [4, 4], width: 1 }],
+    const GC = { chamber: "--amber", pump: "--violet", rf: "--pink", chiller: "--cyan", electrical: "--blue" };
+    lineChart(cv, hist.hour, [{ name: SENSOR_NAME[s], data: hist.sensors[s], color: out ? css("--red") : css(GC[hist.groups[s]] || "--green2") }, { name: "setpoint", data: hist.setpoints[s], color: css("--dim"), dash: [4, 4], width: 1 }],
       { band: hist.band[s], ribbon: bits, unit: u });
     attachHover(cv);
   });

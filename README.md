@@ -36,7 +36,7 @@ cp .env.example .env       # then fill in OPENROUTER_API_KEYS and (optional) SMT
 .venv/bin/uvicorn pdm.api.app:app --app-dir src --host 0.0.0.0 --port 8000
 ```
 
-Open http://localhost:8000. Other devices on the same Wi-Fi can open `http://<this-laptop-ip>:8000`
+Open http://localhost:8000 for the welcome screen (pick Technician or a manager position); the dashboard is at `/app`. Other devices on the same Wi-Fi can open `http://<this-laptop-ip>:8000`
 (find the IP with `hostname -I`). The simulation advances one simulated hour per second; use the
 speed buttons, **Pause** and **+1 h** to walk through it hour by hour.
 

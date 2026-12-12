@@ -104,7 +104,8 @@ def test_api_status_history(client):
     assert set(h["sensors"]) == set(SENSORS) and len(h["hour"]) == 24
     assert set(h["band"]["temperature"]) == {"lo", "hi"} and len(h["anomaly_bits"]["vibration"]) == 24
     assert client.get("/api/history/NOPE").status_code == 404
-    assert client.get("/").status_code == 200
+    assert client.get("/").status_code == 200 and "Who's signing in" in client.get("/").text  # landing
+    assert client.get("/app").status_code == 200 and "Fleet map" in client.get("/app").text  # dashboard
 
 
 def test_technician_cannot_use_admin_endpoints(client):

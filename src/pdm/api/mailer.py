@@ -24,7 +24,7 @@ import httpx
 
 from pdm.config import settings
 
-BRAND = "#00ab44"
+BRAND = "#1fb6c9"
 
 
 class EmailNotConfigured(RuntimeError):

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fore-Sense · See failures before they happen</title>
+<meta name="description" content="Fore-Sense predicts semiconductor fab equipment failures 24 hours ahead, protects the tool automatically and dispatches the right technician.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2l12 7v14l-12 7-12-7V9z' fill='%2300ab44'/></svg>">
+<link rel="stylesheet" href="/static/landing.css">
+</head>
+<body>
+<canvas id="bg" aria-hidden="true"></canvas>
+<div class="glow g1"></div><div class="glow g2"></div><div class="scan"></div>
+
+<!-- floating stickers -->
+<div class="stickers" aria-hidden="true">
+  <span class="st s1">⚙️</span><span class="st s2">🔮</span><span class="st s3">🛡️</span><span class="st s4">⚡</span>
+  <span class="st s5">🤖</span><span class="st s6">🌡️</span><span class="st s7">📈</span><span class="st s8">🔧</span>
+</div>
+
+<nav class="top">
+  <div class="brand"><svg viewBox="0 0 32 32" class="hexlogo"><path d="M16 2l12 7v14l-12 7-12-7V9z"/><path d="M16 9l6 3.5v7L16 23l-6-3.5v-7z" class="inner"/></svg>
+    <b>Fore-<span>Sense</span></b></div>
+  <div class="livepill"><span class="dot"></span><span id="liveTxt">Connecting to fab…</span></div>
+  <a href="#roles" class="cta small">Sign in ↓</a>
+</nav>
+
+<header class="hero">
+  <div class="hero-visual reveal">
+    <div class="tag-online"><span>ETCH CHAMBER</span><b><i></i> <em id="onlineTxt">ONLINE</em></b></div>
+    <div class="frame tilt" id="frame">
+      <img id="heroImg" alt="Fore-Sense etch chamber" hidden>
+      <svg id="heroSvg" viewBox="0 0 520 470" class="chamber" role="img" aria-label="Etch chamber online">
+        <defs>
+          <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e0f4ff"/><stop offset=".5" stop-color="#9fd6f2"/><stop offset="1" stop-color="#5aa9d6"/></linearGradient>
+          <radialGradient id="core" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#7ff3ff" stop-opacity=".55"/><stop offset=".55" stop-color="#1fb6c9" stop-opacity=".18"/><stop offset="1" stop-color="#0b1a28" stop-opacity="0"/></radialGradient>
+          <radialGradient id="waferG" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#e9feff"/><stop offset=".6" stop-color="#7ef0ff"/><stop offset="1" stop-color="#36c5dc"/></radialGradient>
+          <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          <filter id="glow2" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
+        </defs>
+        <g class="orbits" fill="none" stroke="#1f6f86" stroke-opacity=".45">
+          <ellipse class="orb o1" cx="260" cy="240" rx="250" ry="120"/><ellipse class="orb o2" cx="260" cy="240" rx="225" ry="160"/>
+        </g>
+        <ellipse cx="260" cy="438" rx="200" ry="22" fill="#0f4a5a" opacity=".55" class="shadow"/>
+        <g class="antenna" stroke="#a9dcf5" stroke-width="6" stroke-linecap="round" filter="url(#glow)">
+          <line x1="200" y1="62" x2="200" y2="30" class="a1"/><line x1="265" y1="62" x2="265" y2="10" class="a2"/><line x1="330" y1="62" x2="330" y2="30" class="a3"/>
+        </g>
+        <path d="M120 120 L160 62 H370 L410 120 V365 H120 Z" fill="#0c1826" stroke="url(#rim)" stroke-width="7" stroke-linejoin="round" filter="url(#glow)"/>
+        <path d="M150 112 L175 80 H355 L380 112 Z" fill="#2b4360" stroke="#9fd6f2" stroke-width="3" stroke-linejoin="round"/>
+        <rect x="148" y="135" width="232" height="205" rx="22" fill="#08131f" stroke="#57d3ea" stroke-width="4" filter="url(#glow)"/>
+        <ellipse cx="262" cy="240" rx="120" ry="95" fill="url(#core)" class="core"/>
+        <line x1="160" y1="240" x2="370" y2="240" stroke="#3aa7c0" stroke-width="2" opacity=".6"/>
+        <ellipse cx="262" cy="240" rx="88" ry="18" fill="#7ef0ff" filter="url(#glow2)" class="halo"/>
+        <ellipse cx="262" cy="240" rx="82" ry="15" fill="url(#waferG)" stroke="#bff8ff" stroke-width="2" class="wafer"/>
+        <rect class="scanline" x="160" y="150" width="210" height="3" rx="1.5" fill="#7ef0ff" opacity=".55"/>
+        <rect x="385" y="160" width="26" height="62" rx="7" fill="#0c1826" stroke="#9fd6f2" stroke-width="3"/>
+        <circle cx="398" cy="178" r="6" fill="#4ade80" class="led g"/><circle cx="398" cy="201" r="6" fill="#fbbf24" class="led a"/>
+        <path d="M200 365 L180 392 H345 L325 365" fill="#0c1826" stroke="url(#rim)" stroke-width="6" stroke-linejoin="round"/>
+        <path d="M195 392 H330" stroke="#9fd6f2" stroke-width="5"/>
+        <line x1="215" y1="392" x2="215" y2="425" stroke="#a9dcf5" stroke-width="6"/><line x1="310" y1="392" x2="310" y2="425" stroke="#a9dcf5" stroke-width="6"/>
+        <line x1="175" y1="428" x2="350" y2="428" stroke="#a9dcf5" stroke-width="7" stroke-linecap="round"/>
+        <g class="ions"><circle cx="220" cy="190" r="2.4"/><circle cx="262" cy="175" r="2"/><circle cx="300" cy="195" r="2.6"/><circle cx="240" cy="205" r="1.8"/><circle cx="285" cy="210" r="2"/></g>
+      </svg>
+      <div class="chip c1"><i class="cd red"></i>Risk 24 h <b id="vRisk">—</b></div>
+      <div class="chip c2"><i class="cd violet"></i>Likely part <b id="vPart">—</b></div>
+      <div class="chip c3"><i class="cd blue"></i>Life left <b id="vRul">—</b></div>
+      <div class="chip c4"><i class="cd green"></i><b id="vProt">Auto-Protection ON</b></div>
+    </div>
+  </div>
+
+  <div class="hero-text">
+    <div class="eyebrow reveal"><i></i>SEMICONDUCTOR EQUIPMENT INTELLIGENCE</div>
+    <h1 class="reveal">Fore-<span class="grad">Sense</span></h1>
+    <p class="tagline reveal">See the warning signs. Keep the line moving.</p>
+    <div class="rule reveal"></div>
+    <div class="boot reveal"><span id="typed">INITIALIZING PREDICTIVE MAINTENANCE</span> <b>///</b><span class="caret">▌</span></div>
+    <p class="lead reveal">Watches every etch tool through <b class="t-cyan">15 sensors</b>, predicts breakdowns <b class="t-amber">24 h ahead</b>,
+      names <b class="t-violet">the part</b> and <b class="t-blue">why</b> — then protects the machine and calls the right technician <b class="t-green">by itself</b>.</p>
+    <div class="stats reveal" id="stats">
+      <div class="stat s-cyan"><b id="cTools">0</b><span>tools live</span></div>
+      <div class="stat s-violet"><b data-count="15">0</b><span>sensors each</span></div>
+      <div class="stat s-green"><b id="cAvail">0</b><span>% availability</span></div>
+      <div class="stat s-amber"><b id="cPrev">0</b><span>failures prevented</span></div>
+    </div>
+    <div class="row reveal"><a href="#roles" class="cta">Sign in →</a><a href="/app" class="ghost">Go to dashboard →</a></div>
+  </div>
+</header>
+
+<section class="marquee" aria-hidden="true"><div class="track" id="ticker">
+  <span>🧠 LightGBM + TreeSHAP</span><span>📐 PCA T² + SPE (MSPC)</span><span>🎯 Conformal RUL intervals</span><span>🧮 OR-Tools CP-SAT planner</span>
+  <span>🔐 OTP sign-in</span><span>🛰️ Drift detection</span><span>👷 Auto-dispatch</span><span>🛡️ Self-healing mode</span><span>🤖 OpenRouter AI</span><span>🔊 Severity-aware alarms</span>
+</div></section>
+
+<section class="features" id="features">
+  <h2 class="reveal">Not just a dashboard. <span class="grad">A crew member that never sleeps.</span></h2>
+  <div class="fgrid">
+    <div class="fcard reveal"><div class="ico">🔮</div><h3>Predicts 24 h ahead</h3><p>Failure risk, remaining life with an honest 80 % range, and the part that will break.</p></div>
+    <div class="fcard reveal"><div class="ico">🗣️</div><h3>Explains in plain words</h3><p>“Pump body temperature rising, foreline pressure 6 h above normal” — not a black box.</p></div>
+    <div class="fcard reveal"><div class="ico">🛡️</div><h3>Self-heals</h3><p>Holds the lot, drops to safe idle, chiller to 100 %, closes gas valves — stretches 61 h → 106 h.</p></div>
+    <div class="fcard reveal"><div class="ico">👷</div><h3>Calls the technician</h3><p>Picks the right person by skill, shift, workload and bay. No one has to click.</p></div>
+    <div class="fcard reveal"><div class="ico">🧰</div><h3>Prevents, not repairs</h3><p>Stage-by-stage preventive playbook: what to do, how long, what it costs — one click to book.</p></div>
+    <div class="fcard reveal"><div class="ico">🤖</div><h3>Ask anything</h3><p>“Vibration of ETCH-04 five hours ago?” “Cost to fix now vs at shutdown?” The AI looks it up live.</p></div>
+  </div>
+</section>
+
+<section class="how" id="how">
+  <h2 class="reveal">How it works</h2>
+  <div class="steps">
+    <div class="step reveal"><span>1</span><b>Sense</b><p>15 sensors / tool vs. their setpoints, sensor faults caught</p></div>
+    <div class="arrow">➜</div>
+    <div class="step reveal"><span>2</span><b>Predict</b><p>risk · part · remaining life · reasons</p></div>
+    <div class="arrow">➜</div>
+    <div class="step reveal"><span>3</span><b>Protect</b><p>safe idle, lot hold, alarms that sound by severity</p></div>
+    <div class="arrow">➜</div>
+    <div class="step reveal"><span>4</span><b>Fix</b><p>technician dispatched, part replaced before it breaks</p></div>
+  </div>
+  <p class="proof reveal">✅ Validated on real fab data: on a <b>Lam 9600 plasma etcher</b> our method caught <b>20 of 21 real faults</b> at 5 % false alarms.</p>
+</section>
+
+<section class="roles" id="roles">
+  <h2 class="reveal">Who's signing in?</h2>
+  <p class="sub reveal">Pick your role. Technicians go straight in. Managers get a one-time code by email.</p>
+  <div class="rgrid" id="roleGrid"></div>
+
+  <div class="panel" id="techPanel" hidden>
+    <h3>👷 Technician sign-in</h3>
+    <p class="muted">No password needed. Choose your name so your jobs are highlighted (optional).</p>
+    <div class="techs" id="techList"></div>
+    <div class="row"><button class="cta" id="techGo">Open repair dashboard →</button><button class="ghost" data-back>Back</button></div>
+  </div>
+
+  <div class="panel" id="otpPanel" hidden>
+    <h3 id="otpTitle">🔐 Manager sign-in</h3>
+    <p class="muted" id="otpInfo">We'll email a 6-digit code to the address registered for this position.</p>
+    <button class="cta" id="sendCode">📨 Send code</button>
+    <div class="otp" id="otpBoxes" hidden>
+      <input inputmode="numeric" maxlength="1" aria-label="digit 1"><input inputmode="numeric" maxlength="1" aria-label="digit 2"><input inputmode="numeric" maxlength="1" aria-label="digit 3">
+      <input inputmode="numeric" maxlength="1" aria-label="digit 4"><input inputmode="numeric" maxlength="1" aria-label="digit 5"><input inputmode="numeric" maxlength="1" aria-label="digit 6">
+    </div>
+    <p class="msg" id="otpMsg"></p>
+    <div class="row"><button class="ghost" data-back>Back</button></div>
+  </div>
+</section>
+
+<footer>
+  <span>Fore-Sense · built for Metanoia 2026 · Team: Sagar, Tanush, Tharun R, Tharun Y K</span>
+  <a href="/app">Skip to dashboard →</a>
+</footer>
+
+<div id="confetti" aria-hidden="true"></div>
+<script src="/static/landing.js"></script>
+</body>
+</html>
