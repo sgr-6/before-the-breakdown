@@ -1,6 +1,59 @@
-# Team brief: Fore-Sense in simple words
+# Team brief: Fore-Sense
 
-Read this first. It takes about 10 minutes. (For every technical detail, see `CONTEXT.md`.)
+## The short version (read this first)
+
+**What it is:** a website that watches a fab's etch machines and warns us **24 hours before one breaks**.
+It also says **which part** will fail and **why**, in plain words.
+
+**How to open it**
+- On the laptop: http://localhost:8000
+- Phone or another laptop on the same Wi-Fi: `http://<laptop-ip>:8000` (find the IP with `hostname -I`)
+- Online: our Render link. It updates by itself every time we push to GitHub. The first visit after
+  a quiet spell takes about a minute while it wakes up.
+
+**Run it locally** (from the project folder):
+
+```bash
+PDM_DEV_OTP=1 .venv/bin/uvicorn pdm.api.app:app --app-dir src --host 0.0.0.0 --port 8000
+```
+
+If it says the port is already in use, a server is already running: just open the link.
+
+**How to use it**
+1. The welcome screen asks **"Who's signing in?"**
+2. **Technician:** pick your name (optional) and you go straight in. You see machines, sensors,
+   alerts and repair jobs.
+3. **Plant Manager (or another manager position):** one click and you're in. Managers also see
+   costs, the repair planner, the model scores and the on/off switches.
+
+**What it does by itself**
+- **15 sensors per machine:** temperature, pressure, vibration, pump, coolant, RF power and more.
+- **Predicts:** the chance of failure, the hours of life left and the likely broken part.
+- **Alarms by sound:** a siren for critical, beeps for warnings, a chime for info.
+- **Calls a technician automatically:** picks the right person by skill, shift and workload.
+- **Auto-Protection (self-healing):** slows the machine to a safe level so it lasts longer,
+  for example 61 h → 106 h.
+- **AI assistant:** ask it things like "Which machine needs attention first?" or
+  "Schedule a repair for ETCH-05".
+
+**3-minute demo**
+1. Open the welcome screen and show the animations and live numbers.
+2. Sign in as Technician, then open **Auto-Protection** and press **🔥 High chamber temperature**.
+3. Show the alarm, the machine going to safe idle, and the technician being sent on their own.
+4. Open **Machine detail** and show the sensor charts, the reasons and what to do.
+5. Ask the **Assistant** a question.
+6. Sign in as **Plant Manager** and show the costs, the planner and the model scores.
+
+**Proof it works on real data:** on a real Lam 9600 plasma etcher, our method caught **20 of 21 faults**.
+
+**Note:** the email sign-in code is switched off for now (`ADMIN_OTP=false`); managers just click
+their position.
+
+---
+
+## The longer version
+
+It takes about 10 minutes. (For every technical detail, see `CONTEXT.md`.)
 
 ---
 
@@ -15,8 +68,9 @@ Our product now has a name: **Fore-Sense** ("see failures before they happen").
   time left more accurately.
 - **Two kinds of users.**
   - Technicians open the dashboard with no password and see only what they need to repair.
-  - Managers sign in by choosing their position (Plant Manager, ...). A 6-digit code is emailed
-    to them. Only managers see money, the planner, the model scores and the audit log.
+  - Managers sign in by choosing their position (Plant Manager, ...). An emailed 6-digit code can
+    be switched on (`ADMIN_OTP=true`); it is off for now. Only managers see money, the planner,
+    the model scores and the audit log.
 - **It calls the technician by itself.** When a machine starts wearing out, Fore-Sense creates a
   job and picks the best technician: right skill, on shift, free, nearest. You can watch them go
   from assigned to on the way to working to done.
@@ -165,7 +219,7 @@ Judges respect this much more than a suspicious 99%.
 Open a terminal in the project folder, then:
 
 ```bash
-.venv/bin/uvicorn pdm.api.app:app --app-dir src --port 8000
+PDM_DEV_OTP=1 .venv/bin/uvicorn pdm.api.app:app --app-dir src --host 0.0.0.0 --port 8000
 ```
 
 Open **http://localhost:8000** in a browser. That's it.
@@ -175,7 +229,7 @@ Other useful commands:
 ```bash
 .venv/bin/python scripts/train.py
 ```
-(re-trains the models in ~10 seconds and prints the scores)
+(re-trains the models in about 45 seconds and prints the scores)
 
 ```bash
 .venv/bin/python scripts/validate_real.py
@@ -185,7 +239,7 @@ Other useful commands:
 ```bash
 .venv/bin/python -m pytest -q
 ```
-(runs our 8 automatic checks; all should pass)
+(runs our 17 automatic checks; all should pass)
 
 ---
 
@@ -251,12 +305,13 @@ For this kind of table data, LightGBM is faster, more accurate and easier to exp
 
 ## What is NOT done yet
 
-- The **AI assistant** isn't connected to the real AI laptop yet. Right now it shows "AI assistant offline".
-  To connect: run Ollama on the teammate's laptop and start our server with
-  `OLLAMA_URL=http://<their-ip>:11434`.
+- **Email sign-in codes are switched off.** Our Wi-Fi and Render's free plan block Gmail's mail
+  ports. To turn them back on, deploy `scripts/gmail_relay.gs` as a Google Apps Script web app,
+  set `GMAIL_RELAY_URL` and `GMAIL_RELAY_SECRET`, then set `ADMIN_OTP=true`.
+- One of our 5 OpenRouter keys is invalid; the other 4 work (the assistant rotates between them).
+  If all fail, a simpler offline assistant answers.
 - An optional extra AI anomaly model (LSTM) was **not built**.
 - The **data drift** panel can show warnings in the first few hours of a run. It's fine to skip it in the demo.
-- The code is in the project folder, but **most of it is not on GitHub yet** (we paused git on purpose).
 
 ---
 
