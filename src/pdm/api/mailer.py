@@ -33,13 +33,32 @@ def send(to: str, subject: str, text: str, html_body: str) -> None:
     msg["From"] = formataddr((settings.mail_from_name, settings.smtp_user))
     msg["To"] = to
     msg["Subject"] = subject
-    msg["Message-ID"] = make_msgid(domain="before-the-breakdown.local")
+    msg["Message-ID"] = make_msgid(domain="fore-sense.local")
     msg.set_content(text)
     msg.add_alternative(html_body, subtype="html")
     ctx = ssl.create_default_context()
-    with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, context=ctx, timeout=20) as s:
-        s.login(settings.smtp_user, settings.smtp_password)
-        s.send_message(msg)
+    last: Exception | None = None
+    # Try the configured port first, then the other Gmail port (some networks block one of them)
+    for port in dict.fromkeys([settings.smtp_port, 465, 587]):
+        try:
+            if port == 465:
+                with smtplib.SMTP_SSL(settings.smtp_host, port, context=ctx, timeout=20) as s:
+                    s.login(settings.smtp_user, settings.smtp_password)
+                    s.send_message(msg)
+            else:
+                with smtplib.SMTP(settings.smtp_host, port, timeout=20) as s:
+                    s.starttls(context=ctx)
+                    s.login(settings.smtp_user, settings.smtp_password)
+                    s.send_message(msg)
+            return
+        except smtplib.SMTPAuthenticationError:
+            raise  # wrong user / app password: another port will not help
+        except (smtplib.SMTPServerDisconnected, OSError) as e:
+            last = e
+    raise smtplib.SMTPServerDisconnected(
+        f"Mail server closed the connection on every port ({type(last).__name__}). The network may be blocking "
+        "email sign-in; try another network (e.g. a phone hotspot)."
+    )
 
 
 def _frame(title: str, body_html: str, footer: str) -> str:

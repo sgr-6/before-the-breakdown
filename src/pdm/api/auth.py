@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import logging
 import secrets
+import smtplib
 import threading
 import time
 
@@ -76,15 +77,27 @@ class AuthManager:
             self.pending[pid] = {"hash": self._hash(code, salt), "salt": salt, "attempts": 0,
                                  "expires": now + settings.otp_minutes * 60}
             self.sent_log[pid] = [*sent, now]
+        channel = None
         if settings.email_configured:
             subject, text, html_body = mailer.otp_email(p["title"], code, settings.otp_minutes, ip)
             try:
                 mailer.send(p["email"], subject, text, html_body)
+                channel = "email"
             except Exception as e:  # noqa: BLE001
                 log.error("OTP email failed: %s", e)
-                raise HTTPException(502, f"Could not send the email ({type(e).__name__}). "
-                                         "Check SMTP settings in .env.") from e
-            channel = "email"
+                if isinstance(e, smtplib.SMTPAuthenticationError):
+                    reason = "Gmail rejected the sender's App Password (check SMTP_PASSWORD)."
+                elif isinstance(e, smtplib.SMTPServerDisconnected | OSError):
+                    reason = "The mail server could not be reached; this network may block email sign-in."
+                else:
+                    reason = f"Sending failed ({type(e).__name__})."
+                if not settings.dev_otp:
+                    with self.lock:
+                        self.pending.pop(pid, None)
+                    raise HTTPException(502, f"Could not send the code. {reason}") from e
+                log.warning("Email failed (%s); falling back to the server log because PDM_DEV_OTP=true", reason)
+        if channel:
+            pass
         elif settings.dev_otp:
             log.warning("PDM_DEV_OTP: sign-in code for %s is %s (email not configured)", p["title"], code)
             print(f"\n*** DEV OTP for {p['title']}: {code} ***\n", flush=True)
