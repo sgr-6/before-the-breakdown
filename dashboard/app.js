@@ -37,8 +37,8 @@ function toast(title, text, severity = "info", ms = 6000) {
 
 /* Alert sounds, matched to severity (Web Audio, no files needed). Every notification gets its own
    sound; they play one after another, never on top of each other.
-   critical: air-raid wail + police yelp siren, ~6 s, repeats every 15 s until an alert is acknowledged
-   warning : two-tone hi-lo siren   ·   info / dispatch: two short beeps   ·   repaired: two steady tones */
+   critical: deep air-raid / evacuation siren, ~6 s, repeats every 15 s until an alert is acknowledged
+   warning : industrial whoop alarm   ·   info / dispatch: two short beeps   ·   repaired: two steady tones */
 let audioCtx, master;
 const SOUND = { on: localStorage.getItem("fs_sound") !== "off", queue: [], busyUntil: 0 };
 function audio() {
@@ -80,8 +80,8 @@ function siren(start, dur, lo, hi, period, vol, shape = "wail") {
     o.type = type; o.detune.value = detune; og.gain.value = v; o.connect(og); og.connect(g);
     o.frequency.setValueAtTime(lo, t0);
     for (let p = t0; p < t0 + dur; p += period) {
-      if (shape === "hilo") { // two-tone European siren: hard switch between two pitches
-        o.frequency.setValueAtTime(hi, p); o.frequency.setValueAtTime(lo, p + period / 2);
+      if (shape === "whoop") { // industrial evacuation alarm: rise, then snap back down
+        o.frequency.linearRampToValueAtTime(hi, p + period * 0.85); o.frequency.setValueAtTime(lo, p + period);
       } else { // wail / yelp: smooth sweep up and down
         o.frequency.linearRampToValueAtTime(hi, p + period / 2); o.frequency.linearRampToValueAtTime(lo, p + period);
       }
@@ -90,10 +90,10 @@ function siren(start, dur, lo, hi, period, vol, shape = "wail") {
   }
 }
 const SOUNDS = { // kind -> [play(at), length in seconds]
-  // critical: air-raid wail, then fast police-style yelp. ~6 s, loud and harsh
-  critical: [(t) => { siren(t, 3.0, 450, 1300, 1.5, 0.9); siren(t + 3.0, 3.0, 600, 1500, 0.3, 0.9); }, 6.0],
-  // warning: two-tone hi-lo siren, ~2.4 s
-  warning: [(t) => siren(t, 2.4, 650, 920, 0.6, 0.75, "hilo"), 2.4],
+  // critical: deep air-raid / plant-evacuation siren, slow wail up and down, ~6 s, loud and harsh
+  critical: [(t) => siren(t, 6.0, 300, 1050, 3.0, 0.95), 6.0],
+  // warning: industrial "whoop" alarm, 3 rising sweeps, ~2.4 s
+  warning: [(t) => siren(t, 2.4, 380, 900, 0.8, 0.8, "whoop"), 2.4],
   // info: short alert beep pair
   info: [(t) => { tone(880, t, 0.15, 0.5, "square"); tone(880, t + 0.22, 0.15, 0.5, "square"); }, 0.45],
   // all clear: two steady tones
