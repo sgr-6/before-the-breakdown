@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Before the Breakdown · Fab predictive maintenance</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Before the Breakdown</h1>
+    <span class="sub">Predictive maintenance · etch tool fleet</span>
+  </div>
+  <div class="summary" id="summary"></div>
+  <div class="clock">
+    <span>Sim hour <b id="hour">–</b></span>
+    <div class="seg" id="speed">
+      <button data-t="2">0.5×</button><button data-t="1">1×</button><button data-t="0.25">4×</button><button data-t="0.1">10×</button>
+    </div>
+    <button id="pause" class="ghost">Pause</button>
+    <button id="step" class="ghost" title="Advance one simulated hour">Step +1 h</button>
+  </div>
+</header>
+
+<main>
+  <section class="col fleet-col">
+    <h2>Fleet</h2>
+    <div id="fleet" class="fleet"></div>
+    <h2>Events</h2>
+    <ul id="events" class="events"></ul>
+  </section>
+
+  <section class="col detail-col">
+    <div class="detail-head">
+      <h2 id="d-title">Select a machine</h2>
+      <span id="d-status" class="pill"></span>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><label>Failure risk (next 24 h)</label><div class="big" id="d-risk">–</div><div class="bar"><i id="d-riskbar"></i></div></div>
+      <div class="kpi"><label>Remaining useful life</label><div class="big" id="d-rul">–</div><div class="small" id="d-rulrange">80% range –</div></div>
+      <div class="kpi"><label>Likely failing part</label><div class="big part" id="d-part">–</div><div class="small" id="d-partp"></div></div>
+      <div class="kpi"><label>Anomaly vs healthy</label><div class="big" id="d-anom">–</div><div class="small">percentile of healthy behaviour</div></div>
+    </div>
+    <div class="reasons-box">
+      <label>Why the model thinks so</label>
+      <ul id="d-reasons"><li class="muted">Risk is low: nothing to explain.</li></ul>
+    </div>
+    <div class="charts">
+      <div class="chart wide"><span>Failure risk · RUL</span><canvas id="c-risk" height="90"></canvas></div>
+      <div id="sensor-charts" class="sensor-grid"></div>
+    </div>
+    <div class="actions">
+      <span class="muted">Demo fault injection:</span>
+      <button class="danger" data-break="pump">Break pump</button>
+      <button class="danger" data-break="rf_generator">Break RF generator</button>
+      <button class="danger" data-break="chiller">Break chiller</button>
+      <span class="spacer"></span>
+      <button id="repair" class="ok">Repair likely part now</button>
+    </div>
+  </section>
+
+  <section class="col side-col">
+    <div class="card">
+      <h2>Maintenance plan <span class="muted">fix now vs wait</span></h2>
+      <div class="form-row">
+        <label>Next planned shutdown in <input id="p-shut" type="number" value="72" min="6" max="336"> h</label>
+        <label>Technicians <input id="p-tech" type="number" value="1" min="1" max="10"></label>
+        <button id="p-run">Plan</button>
+      </div>
+      <div id="plan" class="plan muted">Press Plan to optimise repairs across the fleet.</div>
+    </div>
+
+    <div class="card">
+      <h2>AI assistant <span class="muted">local LLM via Ollama</span></h2>
+      <textarea id="a-q" rows="2" placeholder="e.g. Which tool should we look at first, and why?"></textarea>
+      <div class="form-row">
+        <label><input id="a-ctx" type="checkbox" checked> about selected machine</label>
+        <button id="a-ask">Ask</button><button id="a-wo" class="ghost">Draft work order</button>
+      </div>
+      <pre id="a-out" class="answer muted">Answers use only the live model output above.</pre>
+    </div>
+
+    <div class="card">
+      <h2>Data drift <span class="muted">KS test vs training data</span></h2>
+      <ul id="drift" class="drift"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Model quality</h2>
+      <div id="metrics" class="metrics"></div>
+    </div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
