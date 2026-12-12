@@ -30,8 +30,11 @@ class Scorer:
     def score(self, feat_rows: pd.DataFrame) -> list[dict]:
         X = feat_rows[self.features]
         b = self.b
-        p_fail = b["clf"].predict_proba(X)[:, 1]
+        p_raw = b["clf"].predict_proba(X)[:, 1]
+        cal = b.get("calibrator")
+        p_fail = cal.predict(p_raw) if cal is not None else p_raw  # isotonic-calibrated probability
         anomaly = b["anomaly"].score(X)
+        mspc = b["mspc"].score(X) if "mspc" in b else anomaly
         comp_p = b["comp_clf"].predict_proba(X)
         comp_classes = list(b["comp_clf"].classes_)
         qs = sorted(b["rul_models"])
@@ -57,13 +60,15 @@ class Scorer:
                     if contrib[i, k] <= 0:
                         break
                     f = self.features[k]
-                    reasons.append({"feature": f, "sensor": sensor_of(f), "text": describe_feature(f),
-                                    "value": float(X.iloc[i, k]), "impact": float(contrib[i, k])})
+                    v = float(X.iloc[i, k])
+                    reasons.append({"feature": f, "sensor": sensor_of(f), "text": describe_feature(f, v),
+                                    "value": v, "impact": float(contrib[i, k])})
             out.append({
                 "machine_id": mid,
                 "risk": p,
                 "risk_level": level,
                 "anomaly": float(anomaly[i]),
+                "mspc": float(mspc[i]),
                 "rul": {"median": float(med[i]), "lo": float(lo[i]), "hi": float(hi[i]), "cap": cap},
                 "component": {"name": comp_classes[j], "label": COMPONENT_LABELS[comp_classes[j]],
                               "prob": float(comp_p[i, j]),

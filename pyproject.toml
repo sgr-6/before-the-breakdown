@@ -14,3 +14,11 @@ src = ["src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI dependency injection uses calls in parameter defaults by design
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Body"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/pdm/api/mailer.py" = ["E501"]  # inline-styled HTML email template
+"scripts/validate_real.py" = ["B023"]  # helper closures are called inside the same loop iteration

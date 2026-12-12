@@ -227,3 +227,10 @@ data/raw/
 models/*.joblib
 models/*.json
 !models/.gitkeep
+
+# local-only folders
+dash ref/
+data/runtime/
+
+# derived from the 5 GB PHM 2018 archive (scripts/phm2018_prepare.py)
+data/processed/
