@@ -1,0 +1,16 @@
+[project]
+name = "before-the-breakdown"
+version = "0.1.0"
+description = "Predictive maintenance for semiconductor fab equipment (Metanoia 2026, PS 03)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- project ---
+data/raw/
+models/*.joblib
+models/*.json
+!models/.gitkeep

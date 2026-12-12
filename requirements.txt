@@ -1,0 +1,19 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+numpy
+pandas
+scipy
+scikit-learn
+lightgbm
+joblib
+shap
+torch
+ortools
+fastapi
+uvicorn
+httpx
+psutil
+ollama
+pypdf
+matplotlib
+pytest
+ruff
