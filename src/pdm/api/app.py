@@ -1,166 +1,42 @@
 """FastAPI backend: steps the live fab simulator, scores it, serves the dashboard.
 
-Run:  uvicorn pdm.api.app:app --app-dir src --port 8000
-Env:  TICK_SECONDS (real seconds per simulated hour, default 1), N_MACHINES (default 8),
-      OLLAMA_URL, OLLAMA_MODEL for the assistant.
+Run:  uvicorn pdm.api.app:app --app-dir src --host 0.0.0.0 --port 8000
+Settings: .env (see .env.example).
+
+Access:
+  technician (no sign-in)  status, machines, sensors, alerts, work orders, preventive playbook, assistant
+  admin (email OTP)        + costs, planner, Auto-Protection control, models / datasets, retrain, audit log
+Demo controls (fault injection, simulate anomaly, speed) are open to both unless DEMO_CONTROLS=false.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
+import logging
 import os
-import threading
-from collections import deque
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-import pandas as pd
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from pdm.api import assistant
-from pdm.data.features import compute_features, feature_columns
-from pdm.data.simulator import COMPONENT_LABELS, COMPONENTS, SENSORS, FabSimulator
-from pdm.models.inference import Scorer
-from pdm.models.planner import plan as make_plan
-from pdm.models.train import BUNDLE_PATH, train
+from pdm.api import chatbot
+from pdm.api.auth import AUTH, COOKIE, current_user, positions, require_admin
+from pdm.api.service import FleetService
+from pdm.config import ROOT, env_bool, settings
+from pdm.data.simulator import COMPONENTS
 
-ROOT = Path(__file__).resolve().parents[3]
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 DASHBOARD = ROOT / "dashboard"
-
-
-class FleetService:
-    """Owns the simulator, the models and the recent history. Thread-safe via one lock."""
-
-    def __init__(self, n_machines: int = 8, seed: int = 42, bundle: dict | None = None):
-        if bundle is None and not BUNDLE_PATH.exists():
-            print("No trained models found; training now (about 10 s)...")
-            bundle = train(verbose=False)
-        self.scorer = Scorer(bundle)
-        self.sim = FabSimulator(n_machines=n_machines, seed=seed)
-        self.lock = threading.RLock()
-        self.events: deque = deque(maxlen=200)
-        self.scores: dict[str, dict] = {}
-        self.risk_hist: dict[str, deque] = {m: deque(maxlen=500) for m in self.sim.machines}
-        self.latest_feats = pd.DataFrame()
-        self.feat_hist: deque = deque(maxlen=48)  # recent fleet feature rows for drift
-        self.injected: dict[str, str] = {}
-        self.alerted: dict[str, int] = {}  # highest risk level already announced since last repair
-        self.tick_seconds = float(os.environ.get("TICK_SECONDS", "1"))
-        self.paused = False
-        self._score()
-
-    # -- simulation loop --------------------------------------------------------
-    def tick(self, hours: int = 1) -> None:
-        with self.lock:
-            for _ in range(hours):
-                for ev in self.sim.step():
-                    mid = ev["machine_id"]
-                    if ev["type"] == "failure":
-                        parts = ", ".join(COMPONENT_LABELS[c] for c in ev["components"])
-                        prev = self.scores.get(mid, {})
-                        warned = prev.get("risk_level") in ("medium", "high")
-                        self._log(mid, "failure", f"{mid} FAILED: {parts}. "
-                                  + ("It had been flagged before failing." if warned
-                                     else "It was not flagged in advance."))
-                        self.injected.pop(mid, None)
-                    elif ev["type"] == "repaired":
-                        self._log(mid, "repaired", f"{mid} back in production after repair.")
-                self._score()
-
-    def _score(self) -> None:
-        frames = [self.sim.frame(m, last=30) for m in self.sim.machines]
-        df = pd.concat([f for f in frames if len(f)], ignore_index=True)
-        feats = compute_features(df).groupby("machine_id", sort=False).tail(1)
-        self.latest_feats = feats
-        self.feat_hist.append(feats[feature_columns()])
-        results = {r["machine_id"]: r for r in self.scorer.score(feats)}
-        for mid, m in self.sim.machines.items():
-            r = results[mid]
-            r["status"] = "down" if m.is_down else "running"
-            r["down_hours_left"] = m.down_hours
-            last = self.sim.readings[mid][-1]
-            r["sensors"] = {s: float(last[s]) for s in SENSORS}
-            r["last_reading_hour"] = int(last["hour"])
-            rank = {"low": 0, "medium": 1, "high": 2}[r["risk_level"]]
-            if m.is_down:
-                self.alerted.pop(mid, None)
-            elif rank > self.alerted.get(mid, 0):  # announce each escalation once (no flapping)
-                self.alerted[mid] = rank
-                why = r["reasons"][0]["text"] if r["reasons"] else "unusual sensor pattern"
-                self._log(mid, "alert", f"{mid} risk now {r['risk_level'].upper()} "
-                          f"({r['risk']:.0%} in 24 h), likely {r['component']['label']}; {why}.")
-            self.scores[mid] = r
-            self.risk_hist[mid].append({"hour": self.sim.hour, "risk": r["risk"], "anomaly": r["anomaly"],
-                                        "rul": r["rul"]["median"], "down": m.is_down})
-
-    def _log(self, mid, kind, text):
-        self.events.appendleft({"hour": self.sim.hour, "machine_id": mid, "type": kind, "text": text})
-
-    # -- actions ----------------------------------------------------------------
-    def inject(self, mid: str, component: str) -> None:
-        with self.lock:
-            self.sim.inject_fault(mid, component)
-            self.injected[mid] = component
-            self._log(mid, "inject", f"Demo: fault started in {mid} {COMPONENT_LABELS[component]} "
-                      "(about 30 h to failure if left alone).")
-
-    def repair(self, mid: str, component: str) -> None:
-        with self.lock:
-            self.sim.repair(mid, component)
-            self.injected.pop(mid, None)
-            self.alerted.pop(mid, None)
-            self._log(mid, "maintenance", f"Planned replacement of {mid} {COMPONENT_LABELS[component]}.")
-            self._score()
-
-    def status(self) -> dict:
-        with self.lock:
-            ms = list(self.scores.values())
-            return {
-                "hour": self.sim.hour,
-                "tick_seconds": self.tick_seconds,
-                "paused": self.paused,
-                "machines": ms,
-                "summary": {lvl: sum(m["risk_level"] == lvl and m["status"] == "running" for m in ms)
-                            for lvl in ("low", "medium", "high")} | {"down": sum(m["status"] == "down" for m in ms)},
-                "events": list(self.events)[:40],
-            }
-
-    def history(self, mid: str, hours: int = 96) -> dict:
-        with self.lock:
-            df = self.sim.frame(mid, last=hours)
-            return {"machine_id": mid,
-                    "hour": df["hour"].astype(int).tolist(),
-                    "sensors": {s: df[s].round(3).tolist() for s in SENSORS},
-                    "risk": list(self.risk_hist[mid])[-hours:]}
-
-    def drift(self) -> list[dict]:
-        with self.lock:
-            recent = pd.concat(list(self.feat_hist)[-24:], ignore_index=True)
-        return self.scorer.drift(recent)
-
-    def context(self, mid: str | None = None) -> dict:
-        st = self.status()
-        keep = ("machine_id", "status", "risk", "risk_level", "anomaly", "rul", "component", "reasons", "sensors")
-        machines = [{k: m[k] for k in keep} for m in st["machines"]]
-        if mid:
-            machines = [m for m in machines if m["machine_id"] == mid] or machines
-        p = make_plan(list(self.scores.values()))
-        return {"simulated_hour": st["hour"], "machines": machines,
-                "maintenance_plan": {k: p[k] for k in ("decisions", "expected_saving")},
-                "recent_events": st["events"][:10]}
-
-
 SERVICE: FleetService | None = None
+DEMO_CONTROLS = env_bool("DEMO_CONTROLS", True)
 
 
 def get_service() -> FleetService:
     global SERVICE
     if SERVICE is None:
-        SERVICE = FleetService(n_machines=int(os.environ.get("N_MACHINES", "8")))
+        SERVICE = FleetService()
     return SERVICE
 
 
@@ -174,25 +50,213 @@ async def _loop(svc: FleetService):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     svc = get_service()
-    task = None
-    if os.environ.get("PDM_NO_LOOP") != "1":
-        task = asyncio.create_task(_loop(svc))
+    task = None if os.environ.get("PDM_NO_LOOP") == "1" else asyncio.create_task(_loop(svc))
     yield
     if task:
         task.cancel()
 
 
-app = FastAPI(title="Before the Breakdown", lifespan=lifespan)
+app = FastAPI(title="Fore-Sense", lifespan=lifespan)
 
 
-class InjectReq(BaseModel):
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "same-origin"
+    if request.url.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def svc_dep() -> FleetService:
+    return get_service()
+
+
+def check_machine(svc: FleetService, mid: str) -> str:
+    if mid not in svc.sim.machines:
+        raise HTTPException(404, f"unknown machine {mid}")
+    return mid
+
+
+def demo_allowed(user=Depends(current_user)):
+    if not DEMO_CONTROLS and user["role"] != "admin":
+        raise HTTPException(403, "Demo controls are admin-only on this server.")
+    return user
+
+
+# ---------------------------------------------------------------- auth
+class OtpReq(BaseModel):
+    position_id: str
+
+
+class VerifyReq(BaseModel):
+    position_id: str
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class TechReq(BaseModel):
+    technician_id: str | None = None
+
+
+@app.get("/api/auth/positions")
+def auth_positions():
+    return [{"id": p["id"], "title": p["title"], "active": bool(p.get("email"))} for p in positions()]
+
+
+@app.get("/api/me")
+def me(user=Depends(current_user)):
+    return {**user, "email_configured": settings.email_configured, "dev_otp": settings.dev_otp,
+            "demo_controls": DEMO_CONTROLS or user["role"] == "admin"}
+
+
+@app.post("/api/auth/request-otp")
+def request_otp(req: OtpReq, request: Request):
+    ip = request.client.host if request.client else "unknown"
+    out = AUTH.request_otp(req.position_id, ip)
+    get_service().store.audit(req.position_id, "admin", "otp_requested", f"from {ip}")
+    return out
+
+
+@app.post("/api/auth/verify")
+def verify(req: VerifyReq, request: Request, response: Response):
+    svc = get_service()
+    try:
+        token, user = AUTH.verify(req.position_id, req.code)
+    except HTTPException:
+        svc.store.audit(req.position_id, "admin", "otp_failed", request.client.host if request.client else "")
+        raise
+    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=secure,
+                        max_age=int(settings.session_hours * 3600))
+    svc.store.audit(user["name"], "admin", "signed_in", user["email"], svc.sim.hour)
+    return user
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request, response: Response, user=Depends(current_user)):
+    AUTH.logout(request)
+    response.delete_cookie(COOKIE)
+    get_service().store.audit(user["name"], user["role"], "signed_out")
+    return {"ok": True}
+
+
+@app.post("/api/auth/technician")
+def set_technician(req: TechReq, response: Response):
+    svc = get_service()
+    if req.technician_id and req.technician_id not in svc.dispatcher.techs:
+        raise HTTPException(404, "unknown technician")
+    response.set_cookie("pdm_tech", req.technician_id or "", httponly=True, samesite="strict", max_age=86400)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- live data
+@app.get("/api/status")
+def status(user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    return svc.status(user)
+
+
+@app.get("/api/history/{machine_id}")
+def history(machine_id: str, hours: int = 96, svc: FleetService = Depends(svc_dep)):
+    check_machine(svc, machine_id)
+    return svc.history(machine_id, max(6, min(hours, 500)))
+
+
+@app.get("/api/machine/{machine_id}")
+def machine(machine_id: str, user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    check_machine(svc, machine_id)
+    return svc.machine_details(machine_id, user)
+
+
+@app.get("/api/export/{machine_id}.csv")
+def export(machine_id: str, svc: FleetService = Depends(svc_dep)):
+    check_machine(svc, machine_id)
+    return PlainTextResponse(svc.export_csv(machine_id), media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="{machine_id}_h{svc.sim.hour}.csv"'})
+
+
+@app.get("/api/kpis")
+def kpis(user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    return svc.kpis(user)
+
+
+# ---------------------------------------------------------------- alerts
+@app.get("/api/alerts")
+def alerts(include_resolved: bool = False, svc: FleetService = Depends(svc_dep)):
+    return {"counts": svc.alerts.counts(), "alerts": svc.alerts.list(include_closed=include_resolved)}
+
+
+@app.post("/api/alerts/{alert_id}/ack")
+def ack(alert_id: int, user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    a = svc.ack_alert(alert_id, user)
+    if a is None:
+        raise HTTPException(404, "alert not active")
+    return a.to_dict()
+
+
+# ---------------------------------------------------------------- maintenance
+class WorkReq(BaseModel):
     machine_id: str
-    component: str
+    component: str | None = None
+    kind: str = Field("repair", pattern="^(repair|preventive|inspection)$")
+    action_id: str | None = None
+    priority: int | None = Field(None, ge=1, le=3)
+    start_in_hours: float = Field(0, ge=0, le=336)
 
 
-class RepairReq(BaseModel):
-    machine_id: str
-    component: str | None = None  # default: the predicted likely part
+class WoAction(BaseModel):
+    action: str = Field(pattern="^(start|complete|cancel|note)$")
+    note: str = Field("", max_length=500)
+
+
+@app.get("/api/technicians")
+def technicians(svc: FleetService = Depends(svc_dep)):
+    with svc.lock:
+        return svc.dispatcher.list_techs(svc.sim.hour)
+
+
+@app.get("/api/workorders")
+def workorders(active_only: bool = False, user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    return svc.work_orders(user, active_only)
+
+
+@app.post("/api/workorders")
+def create_workorder(req: WorkReq, user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    check_machine(svc, req.machine_id)
+    if req.component and req.component not in COMPONENTS:
+        raise HTTPException(422, f"component must be one of {COMPONENTS}")
+    try:
+        wo = svc.schedule_work(req.machine_id, component=req.component, kind=req.kind, action_id=req.action_id,
+                               priority=req.priority, start_in_hours=req.start_in_hours, user=user, source="manual")
+    except (KeyError, ValueError) as e:
+        raise HTTPException(422, str(e)) from e
+    d = wo.to_dict()
+    if user["role"] != "admin":
+        d.pop("est_cost", None)
+    return d
+
+
+@app.post("/api/workorders/{wo_id}")
+def workorder_action(wo_id: str, req: WoAction, user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    if wo_id not in svc.dispatcher.orders:
+        raise HTTPException(404, "unknown work order")
+    if req.action == "cancel" and user["role"] != "admin":
+        raise HTTPException(403, "Only admins can cancel work orders.")
+    return svc.work_order_action(wo_id, req.action, user, req.note).to_dict()
+
+
+@app.post("/api/repair")
+def repair(req: WorkReq, user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    """'Repair now' button: P1 replacement work order for the likely (or given) part."""
+    req.kind, req.priority = "repair", 1
+    return create_workorder(req, user, svc)
+
+
+@app.get("/api/preventive/{machine_id}")
+def preventive(machine_id: str, user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    check_machine(svc, machine_id)
+    return svc.preventive(machine_id, user)
 
 
 class PlanReq(BaseModel):
@@ -200,10 +264,83 @@ class PlanReq(BaseModel):
     technicians: int = Field(1, ge=1, le=10)
 
 
-class AskReq(BaseModel):
-    question: str = ""
+@app.post("/api/plan")
+def plan(req: PlanReq, user=Depends(require_admin), svc: FleetService = Depends(svc_dep)):
+    return svc.plan(req.shutdown_in_hours, req.technicians)
+
+
+@app.get("/api/cost/{machine_id}")
+def cost(machine_id: str, component: str | None = None, shutdown_in_hours: float = 72,
+         user=Depends(require_admin), svc: FleetService = Depends(svc_dep)):
+    check_machine(svc, machine_id)
+    return svc.cost_estimate(machine_id, component, shutdown_in_hours)
+
+
+# ---------------------------------------------------------------- auto-protection
+class ProtectReq(BaseModel):
+    enabled: bool
     machine_id: str | None = None
-    work_order: bool = False
+
+
+class MachineReq(BaseModel):
+    machine_id: str
+
+
+@app.get("/api/mitigation")
+def mitigation(svc: FleetService = Depends(svc_dep)):
+    with svc.lock:
+        return {"global_enabled": svc.mitigation.global_enabled, "log": svc.mitigation.log[:100],
+                "machines": {m: svc.mitigation.snapshot(m) for m in svc.sim.machines}}
+
+
+@app.post("/api/mitigation")
+def set_mitigation(req: ProtectReq, user=Depends(require_admin), svc: FleetService = Depends(svc_dep)):
+    if req.machine_id:
+        check_machine(svc, req.machine_id)
+    svc.set_protection(req.enabled, req.machine_id, user)
+    return {"ok": True, "global_enabled": svc.mitigation.global_enabled}
+
+
+class AutoDispatchReq(BaseModel):
+    enabled: bool
+
+
+@app.get("/api/auto-dispatch")
+def get_auto_dispatch(svc: FleetService = Depends(svc_dep)):
+    return {"enabled": svc.auto_dispatch}
+
+
+@app.post("/api/auto-dispatch")
+def set_auto_dispatch(req: AutoDispatchReq, user=Depends(require_admin), svc: FleetService = Depends(svc_dep)):
+    svc.auto_dispatch = req.enabled
+    svc.store.audit(user["name"], user["role"], "auto_dispatch_toggle", str(req.enabled), svc.sim.hour)
+    return {"enabled": svc.auto_dispatch}
+
+
+@app.post("/api/mitigation/release")
+def release(req: MachineReq, user=Depends(require_admin), svc: FleetService = Depends(svc_dep)):
+    check_machine(svc, req.machine_id)
+    svc.release_protection(req.machine_id, user)
+    return {"ok": True}
+
+
+@app.get("/api/telemetry/{name}")
+def telemetry(name: str, user=Depends(require_admin), svc: FleetService = Depends(svc_dep)):
+    try:
+        return FileResponse(svc.telemetry_path(name), media_type="text/csv", filename=name)
+    except KeyError as e:
+        raise HTTPException(404, "no such telemetry file") from e
+
+
+# ---------------------------------------------------------------- demo controls
+class InjectReq(BaseModel):
+    machine_id: str
+    component: str
+
+
+class AnomalyReq(BaseModel):
+    machine_id: str
+    kind: str = Field(pattern="^(overtemp|vibration)$")
 
 
 class SpeedReq(BaseModel):
@@ -211,80 +348,23 @@ class SpeedReq(BaseModel):
     paused: bool | None = None
 
 
-def _check_machine(svc, mid):
-    if mid not in svc.sim.machines:
-        raise HTTPException(404, f"unknown machine {mid}")
-
-
-@app.get("/api/status")
-def status():
-    return get_service().status()
-
-
-@app.get("/api/history/{machine_id}")
-def history(machine_id: str, hours: int = 96):
-    svc = get_service()
-    _check_machine(svc, machine_id)
-    return svc.history(machine_id, max(6, min(hours, 500)))
-
-
 @app.post("/api/inject")
-def inject(req: InjectReq):
-    svc = get_service()
-    _check_machine(svc, req.machine_id)
+def inject(req: InjectReq, user=Depends(demo_allowed), svc: FleetService = Depends(svc_dep)):
+    check_machine(svc, req.machine_id)
     if req.component not in COMPONENTS:
         raise HTTPException(422, f"component must be one of {COMPONENTS}")
-    svc.inject(req.machine_id, req.component)
+    svc.inject(req.machine_id, req.component, user)
     return {"ok": True}
 
 
-@app.post("/api/repair")
-def repair(req: RepairReq):
-    svc = get_service()
-    _check_machine(svc, req.machine_id)
-    comp = req.component or svc.scores[req.machine_id]["component"]["name"]
-    if comp not in COMPONENTS:
-        raise HTTPException(422, f"component must be one of {COMPONENTS}")
-    svc.repair(req.machine_id, comp)
-    return {"ok": True, "component": comp}
-
-
-@app.post("/api/plan")
-def plan(req: PlanReq):
-    svc = get_service()
-    with svc.lock:
-        scores = [s for s in svc.scores.values() if s["status"] == "running"]
-    return make_plan(scores, shutdown_in_hours=req.shutdown_in_hours, technicians=req.technicians)
-
-
-@app.post("/api/ask")
-def ask(req: AskReq):
-    svc = get_service()
-    if req.machine_id:
-        _check_machine(svc, req.machine_id)
-    try:
-        return assistant.ask(req.question, svc.context(req.machine_id), req.work_order)
-    except assistant.AssistantUnavailable as e:
-        raise HTTPException(503, f"AI assistant offline: {e} Start Ollama or set OLLAMA_URL.") from e
-
-
-@app.get("/api/drift")
-def drift():
-    return {"features": get_service().drift()}
-
-
-@app.get("/api/metrics")
-def metrics():
-    out = {"simulator": get_service().scorer.b["metrics"]}
-    real = ROOT / "models" / "real_metrics.json"
-    if real.exists():
-        out["real"] = json.loads(real.read_text())
-    return out
+@app.post("/api/simulate-anomaly")
+def simulate_anomaly(req: AnomalyReq, user=Depends(demo_allowed), svc: FleetService = Depends(svc_dep)):
+    check_machine(svc, req.machine_id)
+    return {"ok": True, "component": svc.simulate_anomaly(req.machine_id, req.kind, user)}
 
 
 @app.post("/api/speed")
-def speed(req: SpeedReq):
-    svc = get_service()
+def speed(req: SpeedReq, user=Depends(demo_allowed), svc: FleetService = Depends(svc_dep)):
     if req.tick_seconds is not None:
         svc.tick_seconds = req.tick_seconds
     if req.paused is not None:
@@ -293,11 +373,63 @@ def speed(req: SpeedReq):
 
 
 @app.post("/api/step")
-def step(hours: int = 1):
-    """Advance the simulation by whole hours (use while paused to walk through hour by hour)."""
-    svc = get_service()
+def step(hours: int = 1, user=Depends(demo_allowed), svc: FleetService = Depends(svc_dep)):
     svc.tick(max(1, min(hours, 48)))
     return {"hour": svc.sim.hour}
+
+
+# ---------------------------------------------------------------- assistant
+class AskReq(BaseModel):
+    question: str = Field("", max_length=2000)
+    machine_id: str | None = None
+    history: list[dict] = Field(default_factory=list)
+
+
+@app.post("/api/ask")
+def ask(req: AskReq, user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    if req.machine_id:
+        check_machine(svc, req.machine_id)
+    res = chatbot.ask(svc, user, req.question, req.history, req.machine_id)
+    svc.store.audit(user["name"], user["role"], "assistant", req.question[:200], svc.sim.hour)
+    return res
+
+
+@app.get("/api/assistant/status")
+def assistant_status():
+    return chatbot.llm_status()
+
+
+# ---------------------------------------------------------------- models & admin
+@app.get("/api/drift")
+def drift(svc: FleetService = Depends(svc_dep)):
+    return {"features": svc.drift()}
+
+
+@app.get("/api/metrics")
+def metrics(user=Depends(require_admin), svc: FleetService = Depends(svc_dep)):
+    return svc.model_info()
+
+
+@app.get("/api/datasets")
+def datasets(user=Depends(require_admin), svc: FleetService = Depends(svc_dep)):
+    return svc.dataset_info("all")
+
+
+@app.post("/api/models/retrain")
+def retrain(user=Depends(require_admin), svc: FleetService = Depends(svc_dep)):
+    if not svc.retrain(user):
+        raise HTTPException(409, "Retraining already running.")
+    return {"ok": True, "message": "Retraining started (about 25 s)."}
+
+
+@app.get("/api/audit")
+def audit(limit: int = 100, user=Depends(require_admin), svc: FleetService = Depends(svc_dep)):
+    return svc.store.list_audit(max(1, min(limit, 500)))
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
 
 
 @app.get("/")

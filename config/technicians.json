@@ -1,0 +1,10 @@
+{
+  "_comment": "Maintenance technician roster. skills: pump, rf_generator, chiller. bay = where they normally are.",
+  "technicians": [
+    {"id": "T01", "name": "Ravi Kumar", "skills": ["pump", "chiller"], "shift": "day", "bay": "A", "phone": "ext. 2101", "level": "Senior"},
+    {"id": "T02", "name": "Anita Sharma", "skills": ["rf_generator"], "shift": "day", "bay": "B", "phone": "ext. 2102", "level": "Senior"},
+    {"id": "T03", "name": "Mohammed Irfan", "skills": ["pump", "rf_generator"], "shift": "day", "bay": "B", "phone": "ext. 2103", "level": "Technician"},
+    {"id": "T04", "name": "Priya Nair", "skills": ["chiller", "rf_generator"], "shift": "day", "bay": "A", "phone": "ext. 2104", "level": "Technician"},
+    {"id": "T05", "name": "Suresh Gowda", "skills": ["pump", "rf_generator", "chiller"], "shift": "night", "bay": "C", "phone": "ext. 2105", "level": "Lead"}
+  ]
+}

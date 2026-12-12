@@ -1,0 +1,10 @@
+{
+  "_comment": "Admin positions. OTP login codes are emailed to the address of the chosen position. Set email to \"\" to disable a position.",
+  "positions": [
+    {"id": "plant_manager", "title": "Plant Manager", "email": "plant.manager@example.com"},
+    {"id": "general_manager", "title": "General Manager", "email": ""},
+    {"id": "maintenance_manager", "title": "Maintenance Manager", "email": ""},
+    {"id": "process_engineer", "title": "Process Engineer", "email": ""},
+    {"id": "shift_supervisor", "title": "Shift Supervisor", "email": ""}
+  ]
+}
