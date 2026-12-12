@@ -1,0 +1,11 @@
+.venv
+.git
+.env
+data
+dash ref
+models/*.joblib
+models/registry.json
+**/__pycache__
+.pytest_cache
+.ruff_cache
+*.pdf
