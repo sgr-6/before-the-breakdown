@@ -3,7 +3,10 @@ import os
 import pytest
 
 os.environ.setdefault("PDM_NO_LOOP", "1")  # tests drive the simulator by hand
-os.environ.setdefault("OLLAMA_URL", "http://127.0.0.1:9")  # closed port: assistant must 503
+# deterministic, offline tests: no LLM keys, no email, OTP printed to the log instead of emailed
+os.environ["OPENROUTER_API_KEYS"] = ""
+os.environ["SMTP_PASSWORD"] = ""
+os.environ["PDM_DEV_OTP"] = "1"
 
 
 @pytest.fixture(scope="session")

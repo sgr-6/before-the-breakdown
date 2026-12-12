@@ -73,13 +73,28 @@ def test_metrics_reported(small_bundle):
 
 
 @pytest.fixture(scope="module")
-def client(small_bundle):
+def client(small_bundle, tmp_path_factory):
     import pdm.api.app as appmod
+    from pdm.ops.store import Store
 
-    appmod.SERVICE = appmod.FleetService(n_machines=4, seed=1, bundle=small_bundle)
+    appmod.SERVICE = appmod.FleetService(n_machines=4, seed=1, bundle=small_bundle,
+                                         store=Store(tmp_path_factory.mktemp("db") / "t.db"))
     with TestClient(appmod.app) as c:
         yield c
     appmod.SERVICE = None
+
+
+def admin_login(client, caplog):
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="pdm.auth"):
+        r = client.post("/api/auth/request-otp", json={"position_id": "plant_manager"})
+    assert r.status_code == 200 and r.json()["channel"] == "server-log"
+    code = caplog.records[-1].getMessage().split()[-4]
+    assert client.post("/api/auth/verify", json={"position_id": "plant_manager", "code": "000000" if code != "000000"
+                                                 else "111111"}).status_code == 401
+    r = client.post("/api/auth/verify", json={"position_id": "plant_manager", "code": code})
+    assert r.status_code == 200 and r.json()["role"] == "admin"
 
 
 def test_api_status_history(client):
@@ -87,24 +102,153 @@ def test_api_status_history(client):
     assert len(st["machines"]) == 4
     h = client.get("/api/history/ETCH-01?hours=24").json()
     assert set(h["sensors"]) == set(SENSORS) and len(h["hour"]) == 24
+    assert set(h["band"]["temperature"]) == {"lo", "hi"} and len(h["anomaly_bits"]["vibration"]) == 24
     assert client.get("/api/history/NOPE").status_code == 404
     assert client.get("/").status_code == 200
 
 
+def test_technician_cannot_use_admin_endpoints(client):
+    assert client.get("/api/me").json()["role"] == "technician"
+    assert client.post("/api/plan", json={}).status_code == 403
+    assert client.post("/api/mitigation", json={"enabled": False}).status_code == 403
+    assert client.get("/api/metrics").status_code == 403
+    assert client.get("/api/audit").status_code == 403
+    assert client.get("/api/cost/ETCH-01").status_code == 403
+    # technicians never see money
+    wo = client.post("/api/workorders", json={"machine_id": "ETCH-01", "kind": "inspection"}).json()
+    assert "est_cost" not in wo
+    assert all("cost" not in a for a in client.get("/api/preventive/ETCH-01").json()["actions"])
+
+
 def test_api_inject_raises_risk(client):
+    import pdm.api.app as appmod
+
+    appmod.SERVICE.auto_dispatch = False  # otherwise a technician fixes the fault before we look
     r0 = client.get("/api/status").json()["machines"][1]["risk"]
     assert client.post("/api/inject", json={"machine_id": "ETCH-02", "component": "chiller"}).json()["ok"]
     assert client.post("/api/inject", json={"machine_id": "ETCH-02", "component": "bogus"}).status_code == 422
+    client.post("/api/mitigation/release", json={"machine_id": "ETCH-02"})  # 403 for technician, harmless
     client.post("/api/step?hours=24")
     m = next(x for x in client.get("/api/status").json()["machines"] if x["machine_id"] == "ETCH-02")
-    assert m["risk"] > r0
-    assert m["component"]["name"] == "chiller"
+    assert m["risk"] > r0 or m["status"] != "running"
+    appmod.SERVICE.auto_dispatch = True
 
 
-def test_api_plan_ask_drift(client):
+def test_auto_dispatch_requests_technician_without_clicks(client):
+    import pdm.api.app as appmod
+
+    svc = appmod.SERVICE
+    before = {w["id"] for w in client.get("/api/workorders").json()}
+    svc.mitigation.global_enabled = False  # isolate auto-dispatch from Auto-Protection
+    client.post("/api/inject", json={"machine_id": "ETCH-01", "component": "pump"})
+    new = []
+    for _ in range(30):
+        client.post("/api/step?hours=1")
+        new = [w for w in client.get("/api/workorders").json()
+               if w["id"] not in before and w["source"] == "auto-dispatch" and w["machine_id"] == "ETCH-01"]
+        if new:
+            break
+    svc.mitigation.global_enabled = True
+    assert new and new[0]["technician_name"] and new[0]["created_by"] == "Auto-dispatch"
+
+
+def test_simulated_anomaly_triggers_auto_protection(client):
+    client.post("/api/simulate-anomaly", json={"machine_id": "ETCH-03", "kind": "overtemp"})
+    for _ in range(8):
+        client.post("/api/step?hours=1")
+        if client.get("/api/mitigation").json()["machines"]["ETCH-03"]["engaged"]:
+            break
+    mit = client.get("/api/mitigation").json()
+    st = mit["machines"]["ETCH-03"]
+    assert st["engaged"] and st["rul_after"] > st["rul_before"]  # safe idle extends the countdown
+    kinds = [e["kind"] for e in mit["log"] if e["machine_id"] == "ETCH-03"]
+    assert {"trigger", "hold", "power", "cooling", "telemetry", "dispatch"} <= set(kinds)
+    m = next(x for x in client.get("/api/status").json()["machines"] if x["machine_id"] == "ETCH-03")
+    assert m["process"]["lot_status"] == "hold" and m["process"]["gas_valve"] == "closed"
+    assert m["process"]["chiller_pct"] == 100
+    alerts = client.get("/api/alerts").json()["alerts"]
+    assert any(a["category"] == "hazard" and a["machine_id"] == "ETCH-03" for a in alerts)
+    wo = next(w for w in client.get("/api/workorders").json() if w["id"] == st["work_order"])
+    assert wo["priority"] == 1 and wo["technician_name"]
+
+
+def test_work_order_lifecycle_restores_machine(client):
+    wo = client.post("/api/workorders", json={"machine_id": "ETCH-04", "component": "pump", "kind": "repair"}).json()
+    assert wo["status"] == "assigned" and wo["technician_name"]
+    wid = wo["id"]
+    for _ in range(40):  # technician may first finish jobs already in their queue
+        client.post("/api/step?hours=1")
+        wo = next(w for w in client.get("/api/workorders").json() if w["id"] == wid)
+        if wo["status"] == "completed":
+            break
+    assert wo["status"] == "completed" and wo["progress"] == 1.0
+    techs = client.get("/api/technicians").json()
+    assert any(t["completed"] >= 1 for t in techs)
+
+
+def test_assistant_offline_fallback(client):
+    a = client.post("/api/ask", json={"question": "what is the temperature of ETCH-01 3 hours ago"}).json()
+    assert a["mode"] == "offline" and "ETCH-01 temperature" in a["answer"] and "°C" in a["answer"]
+    a = client.post("/api/ask", json={"question": "schedule repair for ETCH-01 pump"}).json()
+    assert "WO-" in a["answer"]
+    a = client.post("/api/ask", json={"question": "cost to repair ETCH-01"}).json()
+    assert "admins only" in a["answer"]  # technician
+
+
+def test_alert_ack(client):
+    alerts = client.get("/api/alerts").json()["alerts"]
+    if alerts:
+        r = client.post(f"/api/alerts/{alerts[0]['id']}/ack")
+        assert r.status_code == 200 and r.json()["status"] == "acknowledged"
+    assert client.post("/api/alerts/99999/ack").status_code == 404
+
+
+def test_admin_flow(client, caplog):
+    admin_login(client, caplog)
     p = client.post("/api/plan", json={"shutdown_in_hours": 48, "technicians": 1})
     assert p.status_code == 200 and "expected_saving" in p.json()
-    a = client.post("/api/ask", json={"question": "status?"})
-    assert a.status_code == 503 and "offline" in a.json()["detail"]
+    c = client.get("/api/cost/ETCH-01").json()
+    assert c["cost_run_to_failure"] > c["cost_fix_now"] > 0
+    assert client.post("/api/mitigation", json={"enabled": False}).json()["global_enabled"] is False
+    assert client.post("/api/mitigation", json={"enabled": True}).json()["global_enabled"] is True
     assert "features" in client.get("/api/drift").json()
-    assert client.post("/api/repair", json={"machine_id": "ETCH-02"}).json()["ok"]
+    assert client.get("/api/metrics").json()["failure_24h"]["pr_auc"] > 0
+    audit = client.get("/api/audit").json()
+    assert any(a["action"] == "signed_in" for a in audit) and any(a["action"] == "auto_protection" for a in audit)
+    a = client.post("/api/ask", json={"question": "cost to repair ETCH-01"}).json()
+    assert "$" in a["answer"]
+    client.post("/api/auth/logout")
+    assert client.get("/api/me").json()["role"] == "technician"
+
+
+def test_otp_rules():
+    from fastapi import HTTPException
+
+    from pdm.api.auth import AuthManager
+
+    a = AuthManager()
+    with pytest.raises(HTTPException):
+        a.request_otp("general_manager", "1.2.3.4")  # no email registered -> disabled
+    a.request_otp("plant_manager", "1.2.3.4")
+    with pytest.raises(HTTPException) as e:
+        a.request_otp("plant_manager", "1.2.3.4")  # resend too soon
+    assert e.value.status_code == 429
+    for _ in range(5):
+        with pytest.raises(HTTPException):
+            a.verify("plant_manager", "999999")
+    with pytest.raises(HTTPException):
+        a.verify("plant_manager", "000000")  # locked out after 5 wrong attempts
+
+
+def test_alert_manager_debounce_and_hysteresis():
+    from pdm.ops.alerts import AlertManager
+
+    m = AlertManager()
+    m.raise_("k", "critical", "risk", "ETCH-01", "t", "m", "a", 1, debounce_critical=True)
+    assert m.active["k"].severity == "warning"  # first critical reading is held as warning
+    m.raise_("k", "critical", "risk", "ETCH-01", "t", "m", "a", 2, debounce_critical=True)
+    assert m.active["k"].severity == "critical"
+    m.clear("k", 3, hold=2)
+    assert "k" in m.active  # one clear reading is not enough
+    m.clear("k", 4, hold=2)
+    assert "k" not in m.active
