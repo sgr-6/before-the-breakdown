@@ -33,7 +33,7 @@ If it says the port is already in use, a server is already running: just open th
 - **Calls a technician automatically:** picks the right person by skill, shift and workload.
 - **Auto-Protection (self-healing):** slows the machine to a safe level so it lasts longer,
   for example 61 h → 106 h.
-- **AI assistant:** ask it things like "Which machine needs attention first?" or
+- **AI Assistant:** ask it things like "Which machine needs attention first?" or
   "Schedule a repair for ETCH-05".
 
 **3-minute demo**
@@ -41,7 +41,7 @@ If it says the port is already in use, a server is already running: just open th
 2. Sign in as Technician, then open **Auto-Protection** and press **🔥 High chamber temperature**.
 3. Show the alarm, the machine going to safe idle, and the technician being sent on their own.
 4. Open **Machine detail** and show the sensor charts, the reasons and what to do.
-5. Ask the **Assistant** a question.
+5. Ask the **AI Assistant** a question.
 6. Sign in as **Plant Manager** and show the costs, the planner and the model scores.
 
 **Proof it works on real data:** on a real Lam 9600 plasma etcher, our method caught **20 of 21 faults**.

@@ -53,6 +53,7 @@ class FleetService:
             bundle = train(verbose=False)
         self.scorer = Scorer(bundle)
         self.sim = FabSimulator(n_machines=n_machines or settings.n_machines, seed=seed)
+        self.incident_rng = np.random.default_rng(seed + 7)  # separate stream: live incidents
         self.lock = threading.RLock()
         self.store = store or Store()
         self.alerts = AlertManager()
@@ -103,6 +104,7 @@ class FleetService:
             elif ev["type"] == "repaired":
                 self.planned_down.discard(mid)
                 self._event(mid, "repaired", f"{mid} back in production after repair.")
+        self._maybe_incident()
         h = self.sim.hour
         for kind, wo in self.dispatcher.tick(h):
             self._on_work_order(kind, wo)
@@ -450,10 +452,29 @@ class FleetService:
                         "(about 30 h to failure if left alone).")
             self.store.audit(user["name"], user["role"], "inject_fault", f"{mid} {component}", self.sim.hour)
 
+    INCIDENTS = {"overtemp": "chamber over-temperature", "vibration": "spindle / pump vibration spike",
+                 "rf_arcing": "RF arcing (reflected power spike)",
+                 "vacuum_leak": "vacuum leak (foreline pressure rising)"}
+
+    def _maybe_incident(self):
+        """Live demo: now and then a healthy tool develops a serious problem on its own."""
+        rate = settings.live_incidents_per_day / 24
+        if rate <= 0 or self.incident_rng.random() >= rate:
+            return
+        ok = [mid for mid, m in self.sim.machines.items()
+              if not m.is_down and m.mode != "safe_idle" and not m.excursions]
+        if not ok:
+            return
+        mid = ok[int(self.incident_rng.integers(len(ok)))]
+        kind = list(self.INCIDENTS)[int(self.incident_rng.integers(len(self.INCIDENTS)))]
+        comp = self.sim.simulate_anomaly(mid, kind)
+        self._event(mid, "incident", f"Incident: {self.INCIDENTS[kind]} developing on {mid} "
+                    f"({COMPONENT_LABELS[comp]}).")
+
     def simulate_anomaly(self, mid, kind, user):
         with self.lock:
             comp = self.sim.simulate_anomaly(mid, kind)
-            what = "chamber over-temperature" if kind == "overtemp" else "spindle / pump vibration spike"
+            what = self.INCIDENTS[kind]
             self._event(mid, "inject", f"Demo: simulated {what} on {mid} ({COMPONENT_LABELS[comp]} degrading fast).")
             self.store.audit(user["name"], user["role"], "simulate_anomaly", f"{mid} {kind}", self.sim.hour)
             return comp

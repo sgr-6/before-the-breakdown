@@ -400,6 +400,16 @@ class FabSimulator:
             m.excursions["vibration"] = (1.9, 8, 0)
             m.excursions["pump_temp"] = (14.0, 8, 0)
             return "pump"
+        if kind == "rf_arcing":
+            self.inject_fault(machine_id, "rf_generator", hours_to_failure=26, start_frac=0.8)
+            m.excursions["reflected_power"] = (62.0, 6, 0)
+            m.excursions["dc_bias"] = (40.0, 6, 0)
+            return "rf_generator"
+        if kind == "vacuum_leak":
+            self.inject_fault(machine_id, "pump", hours_to_failure=26, start_frac=0.8)
+            m.excursions["foreline_pressure"] = (190.0, 6, 0)
+            m.excursions["pressure"] = (18.0, 6, 0)
+            return "pump"
         raise ValueError(kind)
 
     def set_mode(self, machine_id: str, mode: str) -> None:

@@ -19,7 +19,7 @@
     <div class="navsec">Act</div>
     <a data-view="maintenance"><i>⚒</i>Work orders &amp; crew <span class="pill muted" id="navWo"></span></a>
     <a data-view="protection"><i>⛨</i>Auto-Protection</a>
-    <a data-view="assistant"><i>✦</i>Assistant</a>
+    <a data-view="assistant"><i>✦</i>AI Assistant</a>
     <div class="navsec admin-only">Manage</div>
     <a data-view="planner" class="admin-only"><i>⧗</i>Planner &amp; costs</a>
     <a data-view="models" class="admin-only"><i>∿</i>Models &amp; data</a>
@@ -137,7 +137,9 @@
         <div class="card-h"><h3>Simulate anomaly</h3><span class="hint">demo</span></div>
         <div class="row"><select id="anomMachine"></select>
           <button class="danger" data-anom="overtemp">🔥 High chamber temperature</button>
-          <button class="danger" data-anom="vibration">〰 Spindle / pump vibration</button></div>
+          <button class="danger" data-anom="vibration">〰 Spindle / pump vibration</button>
+          <button class="danger" data-anom="rf_arcing">⚡ RF arcing</button>
+          <button class="danger" data-anom="vacuum_leak">💨 Vacuum leak</button></div>
         <div class="row"><span class="muted">Slow wear instead:</span> <select id="injComp"><option value="pump">Vacuum pump</option><option value="rf_generator">RF generator</option><option value="chiller">Chiller</option></select>
           <button class="ghost" id="injBtn">Start gradual fault (~30 h)</button></div>
       </div>
@@ -149,7 +151,7 @@
   <!-- ASSISTANT -->
   <section id="v-assistant" class="view" hidden>
     <div class="card chat">
-      <div class="card-h"><h3>Maintenance assistant</h3><span class="hint" id="llmStatus"></span></div>
+      <div class="card-h"><h3>AI Assistant</h3><span class="hint" id="llmStatus"></span></div>
       <div id="chatLog"></div>
       <div class="chips" id="chips"></div>
       <form id="chatForm" class="row"><input id="chatIn" placeholder="Ask anything: 'temperature of ETCH-03 10 hours ago', 'schedule repair for ETCH-05'..." autocomplete="off"><button class="primary">Send</button></form>

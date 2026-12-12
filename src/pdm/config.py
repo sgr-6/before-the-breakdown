@@ -79,6 +79,7 @@ class Settings:
     mail_from = env("MAIL_FROM", "") or env("SMTP_USER", "")  # sender address for Brevo
     email_critical_alerts = env_bool("EMAIL_CRITICAL_ALERTS", True)
     # Auth
+    live_incidents_per_day = float(env("LIVE_INCIDENTS", "2"))  # spontaneous serious incidents in the live demo
     auto_dispatch = env_bool("AUTO_DISPATCH", True)  # request technicians automatically
     admin_otp = env_bool("ADMIN_OTP", False)  # true = managers need an emailed code; false = pick position and enter
     dev_otp = env_bool("PDM_DEV_OTP", False)  # print OTP to server log when email isn't configured

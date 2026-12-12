@@ -13,46 +13,6 @@ async function api(path, body) {
   return j;
 }
 
-/* ---------------------------------------------------------- animated background: sensor network */
-(function network() {
-  const cv = $("#bg"), ctx = cv.getContext("2d");
-  let W, H, pts = [];
-  const mouse = { x: -999, y: -999 };
-  function size() {
-    const dpr = devicePixelRatio || 1;
-    W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const n = Math.min(90, Math.floor((W * H) / 16000));
-    pts = Array.from({ length: n }, () => ({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - .5) * .35, vy: (Math.random() - .5) * .35, r: Math.random() * 1.6 + .6, alert: Math.random() < .06 }));
-  }
-  addEventListener("resize", size);
-  addEventListener("pointermove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
-  size();
-  let t = 0;
-  (function frame() {
-    t++;
-    ctx.clearRect(0, 0, W, H);
-    for (const p of pts) {
-      p.x += p.vx; p.y += p.vy;
-      if (p.x < 0 || p.x > W) p.vx *= -1;
-      if (p.y < 0 || p.y > H) p.vy *= -1;
-      const dx = p.x - mouse.x, dy = p.y - mouse.y, d = Math.hypot(dx, dy);
-      if (d < 120) { p.x += dx / d * 1.2; p.y += dy / d * 1.2; }
-    }
-    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
-      const a = pts[i], b = pts[j], d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (d < 130) { ctx.strokeStyle = `rgba(54,209,122,${(1 - d / 130) * .22})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
-    }
-    for (const p of pts) {
-      const pulse = p.alert ? 2 + Math.sin(t / 12 + p.x) * 1.5 : 0;
-      ctx.fillStyle = p.alert ? "rgba(242,179,61,.9)" : "rgba(120,230,170,.75)";
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r + pulse * .6, 0, 7); ctx.fill();
-      if (p.alert) { ctx.strokeStyle = `rgba(242,179,61,${.35 - pulse * .05})`; ctx.beginPath(); ctx.arc(p.x, p.y, 6 + pulse * 3, 0, 7); ctx.stroke(); }
-    }
-    if (!reduced) requestAnimationFrame(frame);
-  })();
-})();
-
 /* ---------------------------------------------------------- boot-status line (mono) */
 (function typed() {
   const words = ["INITIALIZING PREDICTIVE MAINTENANCE", "READING 15 SENSORS × 8 TOOLS", "SCORING 24 H FAILURE RISK",
@@ -73,14 +33,8 @@ async function api(path, body) {
 
 /* ---------------------------------------------------------- reveal on scroll + tilt + role spotlight */
 const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && (e.target.classList.add("in"), io.unobserve(e.target))), { threshold: .12 });
-$$(".reveal").forEach((el, k) => { el.style.transitionDelay = `${(k % 6) * 80}ms`; io.observe(el); });
+$$(".reveal").forEach((el) => io.observe(el));
 
-const frame = $("#frame");
-frame.addEventListener("pointermove", (e) => {
-  const r = frame.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
-  frame.style.transform = `rotateY(${x * 14}deg) rotateX(${-y * 12}deg)`;
-});
-frame.addEventListener("pointerleave", () => (frame.style.transform = ""));
 
 /* hero image: uses dashboard/img/hero.(jpg|png|webp) if present, else the animated chamber */
 (async function heroImage() {
@@ -169,7 +123,7 @@ async function pick(b) {
   }
   chosen = { id: role, title: b.dataset.title };
   if (b.dataset.otp !== "true") {  // ADMIN_OTP off: straight in
-    try { const u = await api("/api/auth/direct", { position_id: role }); confetti(); toastMsg(`✅ Welcome, ${u.name}!`); setTimeout(() => enter("/app"), 900); }
+    try { const u = await api("/api/auth/direct", { position_id: role }); toastMsg(`✅ Welcome, ${u.name}!`); enter("/app"); }
     catch (e) { toastMsg("⚠️ " + e.message); }
     return;
   }
@@ -220,7 +174,7 @@ async function verify() {
   try {
     const u = await api("/api/auth/verify", { position_id: chosen.id, code });
     msg.className = "msg ok"; msg.textContent = `✅ Welcome, ${u.name}!`;
-    confetti(); setTimeout(() => enter("/app"), 1300);
+    enter("/app");
   } catch (e) {
     msg.className = "msg err"; msg.textContent = "⚠️ " + e.message;
     $("#otpBoxes").classList.add("shake"); setTimeout(() => $("#otpBoxes").classList.remove("shake"), 450);
@@ -234,19 +188,6 @@ function toastMsg(t) {
   el.textContent = t; el.className = "show"; clearTimeout(el._t); el._t = setTimeout(() => (el.className = ""), 2600);
 }
 
-function confetti() {
-  const box = $("#confetti"), set = ["🎉", "✨", "🟢", "⚙️", "🛡️", "💚"];
-  for (let i = 0; i < 40; i++) {
-    const s = document.createElement("span");
-    s.className = "cf"; s.textContent = set[i % set.length];
-    s.style.left = Math.random() * 100 + "vw"; s.style.animationDuration = 1.6 + Math.random() * 1.6 + "s"; s.style.animationDelay = Math.random() * .4 + "s";
-    box.appendChild(s); setTimeout(() => s.remove(), 3600);
-  }
-}
-
-function enter(url) {
-  document.body.classList.add("leave");
-  setTimeout(() => (location.href = url), reduced ? 0 : 550);
-}
+function enter(url) { location.href = url; }
 
 roles();

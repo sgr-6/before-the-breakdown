@@ -11,7 +11,7 @@ const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v
 const COLORS = { low: "--low", medium: "--medium", high: "--high", safe_idle: "--safe", down: "--down" };
 let SENSOR_NAME = {}; // filled from the server (15 sensors)
 const GROUP_NAME = { chamber: "Chamber", pump: "Vacuum pump", rf: "RF / plasma", chiller: "Chiller & cooling", electrical: "Electrical" };
-const TITLES = { overview: "Overview", machine: "Machine detail", anomalies: "Anomalies", alerts: "Alerts", maintenance: "Work orders & crew", protection: "Auto-Protection", assistant: "Assistant", planner: "Planner & costs", models: "Models & data", audit: "Audit log" };
+const TITLES = { overview: "Overview", machine: "Machine detail", anomalies: "Anomalies", alerts: "Alerts", maintenance: "Work orders & crew", protection: "Auto-Protection", assistant: "AI Assistant", planner: "Planner & costs", models: "Models & data", audit: "Audit log" };
 
 const S = { me: null, status: null, view: "overview", machine: null, hours: 96, lastToast: 0, alertsAll: false, woAll: false, chat: [], online: true, techs: [] };
 
@@ -35,31 +35,62 @@ function toast(title, text, severity = "info", ms = 6000) {
   while ($("#toasts").children.length > 4) $("#toasts").lastChild.remove();
 }
 
-/* Alert sounds, matched to severity (Web Audio, no files needed):
-   critical: loud two-tone siren, 3 bursts, repeats every 15 s until an alert is acknowledged
-   warning : two medium beeps   ·   info / dispatch: one soft chime   ·   resolved / repaired: rising "all clear" */
-let audioCtx;
-const SOUND = { on: localStorage.getItem("fs_sound") !== "off" };
-function tone(freq, start, dur, vol, type = "sine") {
+/* Alert sounds, matched to severity (Web Audio, no files needed). Every notification gets its own
+   sound; they play one after another, never on top of each other.
+   critical: wailing industrial siren, ~4.5 s, repeats every 15 s until an alert is acknowledged
+   warning : harsh low klaxon, 3 pulses   ·   info / dispatch: one short beep   ·   repaired: two steady tones */
+let audioCtx, master;
+const SOUND = { on: localStorage.getItem("fs_sound") !== "off", queue: [], busyUntil: 0 };
+function audio() {
+  if (!audioCtx) {
+    audioCtx = new AudioContext();
+    const comp = audioCtx.createDynamicsCompressor(); // limiter: loud but no crackle
+    comp.threshold.value = -6; comp.ratio.value = 12;
+    master = audioCtx.createGain(); master.gain.value = 1.6;
+    master.connect(comp); comp.connect(audioCtx.destination);
+  }
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+function tone(freq, start, dur, vol, type = "sine", freqEnd = null) {
   const t0 = audioCtx.currentTime + start, o = audioCtx.createOscillator(), g = audioCtx.createGain();
-  o.type = type; o.frequency.setValueAtTime(freq, t0); o.connect(g); g.connect(audioCtx.destination);
-  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.type = type; o.frequency.setValueAtTime(freq, t0);
+  if (freqEnd) o.frequency.linearRampToValueAtTime(freqEnd, t0 + dur); // siren sweep
+  o.connect(g); g.connect(master);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.02);
+  g.gain.setValueAtTime(vol, t0 + Math.max(0.03, dur - 0.05)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   o.start(t0); o.stop(t0 + dur + 0.05);
 }
+const SOUNDS = { // kind -> [play(at), length in seconds]
+  // critical: industrial evacuation siren, wailing up and down (two detuned sawtooths), ~4.5 s
+  critical: [(t) => {
+    for (let i = 0; i < 3; i++) {
+      const s0 = t + i * 1.5;
+      tone(520, s0, 0.75, 0.55, "sawtooth", 1250); tone(524, s0, 0.75, 0.35, "square", 1258);
+      tone(1250, s0 + 0.75, 0.75, 0.55, "sawtooth", 520); tone(1258, s0 + 0.75, 0.75, 0.35, "square", 524);
+    }
+  }, 4.5],
+  // warning: harsh low klaxon buzz, 3 pulses
+  warning: [(t) => { for (let i = 0; i < 3; i++) { tone(330, t + i * 0.42, 0.3, 0.55, "sawtooth"); tone(336, t + i * 0.42, 0.3, 0.4, "square"); } }, 1.25],
+  // info: one short plain beep
+  info: [(t) => tone(784, t, 0.18, 0.4, "square"), 0.3],
+  // all clear: two steady tones
+  ok: [(t) => { tone(587, t, 0.22, 0.35, "triangle"); tone(784, t + 0.25, 0.35, 0.35, "triangle"); }, 0.65],
+};
 function playSound(kind) {
   if (!SOUND.on) return;
   try {
-    audioCtx = audioCtx || new AudioContext();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-    if (kind === "critical") for (let i = 0; i < 3; i++) { tone(988, i * 0.5, 0.22, 0.22, "square"); tone(740, i * 0.5 + 0.24, 0.22, 0.22, "square"); }
-    else if (kind === "warning") { tone(660, 0, 0.18, 0.15, "triangle"); tone(660, 0.28, 0.18, 0.15, "triangle"); }
-    else if (kind === "ok") { tone(523, 0, 0.15, 0.08); tone(659, 0.12, 0.15, 0.08); tone(784, 0.24, 0.25, 0.08); }
-    else tone(880, 0, 0.35, 0.07);
+    audio();
+    const [play, len] = SOUNDS[kind] || SOUNDS.info;
+    const now = audioCtx.currentTime, start = Math.max(0, SOUND.busyUntil - now);
+    if (start > 9) return; // don't build up a long backlog
+    play(start);
+    SOUND.busyUntil = now + start + len + 0.25;
   } catch (_) { /* audio blocked until the user interacts with the page */ }
 }
 const beep = () => playSound("critical");
 setInterval(() => { if (S.status?.alerts?.critical && S.status.alerts.unacknowledged) playSound("critical"); }, 15000);
-document.addEventListener("pointerdown", () => { try { audioCtx = audioCtx || new AudioContext(); audioCtx.resume(); } catch (_) { /* ignore */ } }, { once: true });
+document.addEventListener("pointerdown", () => { try { audio(); } catch (_) { /* ignore */ } }, { once: true });
 
 /* ------------------------------------------------------------------ canvas charts */
 function setupCanvas(cv) {
@@ -254,8 +285,9 @@ function header(st) {
 function handleToasts(list) {
   const fresh = list.filter((t) => t.seq > S.lastToast).reverse();
   if (S.lastToast === 0) { S.lastToast = Math.max(0, ...list.map((t) => t.seq)); return; }
-  const worst = fresh.some((t) => t.severity === "critical") ? "critical" : fresh.some((t) => t.severity === "warning") ? "warning" : fresh.length ? "info" : null;
-  if (worst) playSound(worst); // one sound per update, for the most severe new notification
+  const worst = fresh.length ? "any" : null;
+  const order = { critical: 0, warning: 1, info: 2 };
+  [...fresh].sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3)).forEach((t) => playSound(t.severity)); // every alert sounds, worst first
   fresh.forEach((t) => {
     toast(t.title, t.text, t.severity);
     if (t.severity === "critical") {
@@ -268,13 +300,19 @@ function handleToasts(list) {
 
 /* ------------------------------------------------------------------ views */
 let rendering = false;
+let renderAgain = null; // a render requested while one was running (e.g. user switched screen)
 async function render(force) {
-  if (rendering || !S.status) return;
+  if (!S.status) return;
+  if (rendering) { renderAgain = renderAgain || !!force; return; }
   rendering = true;
+  const view = S.view;
   try {
-    const fn = { overview: vOverview, machine: vMachine, anomalies: vAnomalies, alerts: vAlerts, maintenance: vMaint, protection: vProt, assistant: vAssistant, planner: vPlanner, models: vModels, audit: vAudit }[S.view];
+    const fn = { overview: vOverview, machine: vMachine, anomalies: vAnomalies, alerts: vAlerts, maintenance: vMaint, protection: vProt, assistant: vAssistant, planner: vPlanner, models: vModels, audit: vAudit }[view];
     await fn(force);
-  } catch (e) { console.error(e); } finally { rendering = false; }
+  } catch (e) { console.error(e); } finally {
+    rendering = false;
+    if (renderAgain !== null || S.view !== view) { const f = renderAgain || S.view !== view; renderAgain = null; render(f); }
+  }
 }
 
 const riskHist = {}; // machine -> recent risks for sparklines
@@ -641,8 +679,9 @@ async function boot() {
   window.addEventListener("resize", () => render(true));
   window.addEventListener("hashchange", () => {
     const [hv, hm] = location.hash.slice(1).split("/");
-    if (hm && hm !== S.machine) S.machine = hm;
-    if (TITLES[hv] && (hv !== S.view || hm)) go(hv);
+    const newMachine = hm && hm !== S.machine;
+    if (newMachine) S.machine = hm;
+    if (TITLES[hv] && (hv !== S.view || newMachine)) go(hv);
   });
 }
 boot();

@@ -68,6 +68,8 @@ async def security_headers(request: Request, call_next):
     resp.headers["Referrer-Policy"] = "same-origin"
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
+    else:  # pages, JS, CSS: browsers re-check each time, so an update shows up without a hard refresh
+        resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
@@ -354,7 +356,7 @@ class InjectReq(BaseModel):
 
 class AnomalyReq(BaseModel):
     machine_id: str
-    kind: str = Field(pattern="^(overtemp|vibration)$")
+    kind: str = Field(pattern="^(overtemp|vibration|rf_arcing|vacuum_leak)$")
 
 
 class SpeedReq(BaseModel):

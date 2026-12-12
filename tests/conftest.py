@@ -7,6 +7,7 @@ os.environ.setdefault("PDM_NO_LOOP", "1")  # tests drive the simulator by hand
 os.environ["OPENROUTER_API_KEYS"] = ""
 os.environ["SMTP_PASSWORD"] = ""
 os.environ["PDM_DEV_OTP"] = "1"
+os.environ["LIVE_INCIDENTS"] = "0"  # no random incidents in tests
 
 
 @pytest.fixture(scope="session")
