@@ -3,95 +3,202 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Before the Breakdown · Fab predictive maintenance</title>
+<title>Fore-Sense · Fab predictive maintenance</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2l12 7v14l-12 7-12-7V9z' fill='%2300ab44'/></svg>">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <div class="brand">
-    <h1>Before the Breakdown</h1>
-    <span class="sub">Predictive maintenance · etch tool fleet</span>
-  </div>
-  <div class="summary" id="summary"></div>
-  <div class="clock">
-    <span>Sim hour <b id="hour">–</b></span>
-    <div class="seg" id="speed">
-      <button data-t="2">0.5×</button><button data-t="1">1×</button><button data-t="0.25">4×</button><button data-t="0.1">10×</button>
-    </div>
-    <button id="pause" class="ghost">Pause</button>
-    <button id="step" class="ghost" title="Advance one simulated hour">Step +1 h</button>
-  </div>
-</header>
+<aside id="side">
+  <div class="logo"><svg viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7-12-7V9z"/></svg><div><b>Fore-Sense</b><small>See failures before they happen</small></div></div>
+  <nav id="nav">
+    <div class="navsec">Monitor</div>
+    <a data-view="overview" class="active"><i>◈</i>Overview</a>
+    <a data-view="machine"><i>▤</i>Machine detail</a>
+    <a data-view="anomalies"><i>▦</i>Anomalies</a>
+    <a data-view="alerts"><i>⚠</i>Alerts <span class="pill" id="navAlerts"></span></a>
+    <div class="navsec">Act</div>
+    <a data-view="maintenance"><i>⚒</i>Work orders &amp; crew <span class="pill muted" id="navWo"></span></a>
+    <a data-view="protection"><i>⛨</i>Auto-Protection</a>
+    <a data-view="assistant"><i>✦</i>Assistant</a>
+    <div class="navsec admin-only">Manage</div>
+    <a data-view="planner" class="admin-only"><i>⧗</i>Planner &amp; costs</a>
+    <a data-view="models" class="admin-only"><i>∿</i>Models &amp; data</a>
+    <a data-view="audit" class="admin-only"><i>☰</i>Audit log</a>
+  </nav>
+  <div class="who" id="who"></div>
+</aside>
 
 <main>
-  <section class="col fleet-col">
-    <h2>Fleet</h2>
-    <div id="fleet" class="fleet"></div>
-    <h2>Events</h2>
-    <ul id="events" class="events"></ul>
+  <header id="top">
+    <h2 id="viewTitle">Overview</h2>
+    <div class="live"><span class="dot" id="liveDot"></span><span id="liveTxt">Live</span> · <b id="clock">–</b></div>
+    <div class="controls demo-only">
+      <div class="seg" id="speed" title="Simulation speed">
+        <button data-t="2">0.5×</button><button data-t="1">1×</button><button data-t="0.25">4×</button><button data-t="0.1">10×</button>
+      </div>
+      <button id="pause" class="ghost" title="Pause / resume">❚❚</button>
+      <button id="step" class="ghost" title="Advance one simulated hour">+1 h</button>
+    </div>
+    <button id="mute" class="ghost" title="Alert sounds on / off">🔊</button>
+    <button id="bell" class="ghost bell" title="Alerts">🔔<span id="bellN"></span></button>
+  </header>
+  <div id="banner" hidden></div>
+
+  <!-- OVERVIEW -->
+  <section id="v-overview" class="view">
+    <div class="tiles" id="tiles"></div>
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h"><h3>Fleet map</h3><span class="hint">colour = predicted 24 h failure risk · ring = Auto-Protection</span></div>
+        <div id="hexes"></div>
+        <div class="legend"><span class="lg low"></span>low <span class="lg medium"></span>medium <span class="lg high"></span>high <span class="lg safe"></span>safe idle <span class="lg down"></span>down</div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Fleet health</h3></div>
+        <div class="gauges" id="gauges"></div>
+        <h4>Tools with most alerts</h4>
+        <div id="mostAlerts" class="bars"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h3>Tools</h3><span class="hint">click a row for details</span></div>
+      <table class="tbl" id="nodeTable"></table>
+    </div>
+    <div class="card"><div class="card-h"><h3>Live events</h3></div><ul class="feed" id="events"></ul></div>
   </section>
 
-  <section class="col detail-col">
-    <div class="detail-head">
-      <h2 id="d-title">Select a machine</h2>
-      <span id="d-status" class="pill"></span>
+  <!-- MACHINE -->
+  <section id="v-machine" class="view" hidden>
+    <div class="mtabs" id="mtabs"></div>
+    <div class="grid3" id="mHead"></div>
+    <div class="grid2">
+      <div class="card"><div class="card-h"><h3>Risk &amp; remaining life</h3><span class="hint">risk 24 h · anomaly (MSPC) · RUL</span></div><canvas id="riskChart" class="chart"></canvas></div>
+      <div class="card"><div class="card-h"><h3>Preventive measures</h3><span class="hint" id="prevStage"></span></div><div id="prevent"></div></div>
     </div>
-    <div class="kpis">
-      <div class="kpi"><label>Failure risk (next 24 h)</label><div class="big" id="d-risk">–</div><div class="bar"><i id="d-riskbar"></i></div></div>
-      <div class="kpi"><label>Remaining useful life</label><div class="big" id="d-rul">–</div><div class="small" id="d-rulrange">80% range –</div></div>
-      <div class="kpi"><label>Likely failing part</label><div class="big part" id="d-part">–</div><div class="small" id="d-partp"></div></div>
-      <div class="kpi"><label>Anomaly vs healthy</label><div class="big" id="d-anom">–</div><div class="small">percentile of healthy behaviour</div></div>
-    </div>
-    <div class="reasons-box">
-      <label>Why the model thinks so</label>
-      <ul id="d-reasons"><li class="muted">Risk is low: nothing to explain.</li></ul>
-    </div>
-    <div class="charts">
-      <div class="chart wide"><span>Failure risk · RUL</span><canvas id="c-risk" height="90"></canvas></div>
-      <div id="sensor-charts" class="sensor-grid"></div>
-    </div>
-    <div class="actions">
-      <span class="muted">Demo fault injection:</span>
-      <button class="danger" data-break="pump">Break pump</button>
-      <button class="danger" data-break="rf_generator">Break RF generator</button>
-      <button class="danger" data-break="chiller">Break chiller</button>
-      <span class="spacer"></span>
-      <button id="repair" class="ok">Repair likely part now</button>
+    <div class="card">
+      <div class="card-h"><h3>Sensors vs learned normal</h3><span class="hint">line = reading · band = learned normal (±3σ around setpoint) · red ribbon = outside normal</span>
+        <div class="seg small" id="win"><button data-h="24">24 h</button><button data-h="96" class="on">96 h</button><button data-h="240">10 d</button></div></div>
+      <div class="sensors" id="sensorCharts"></div>
     </div>
   </section>
 
-  <section class="col side-col">
+  <!-- ANOMALIES -->
+  <section id="v-anomalies" class="view" hidden>
     <div class="card">
-      <h2>Maintenance plan <span class="muted">fix now vs wait</span></h2>
-      <div class="form-row">
-        <label>Next planned shutdown in <input id="p-shut" type="number" value="72" min="6" max="336"> h</label>
-        <label>Technicians <input id="p-tech" type="number" value="1" min="1" max="10"></label>
-        <button id="p-run">Plan</button>
+      <div class="card-h"><h3>Anomaly timeline</h3><span class="hint">each cell = one hour · share of sensors outside their learned normal band</span></div>
+      <div id="heat"></div>
+    </div>
+    <div class="card"><div class="card-h"><h3>Data drift vs training data</h3><span class="hint">KS test on offset-free features</span></div><table class="tbl" id="driftTbl"></table></div>
+  </section>
+
+  <!-- ALERTS -->
+  <section id="v-alerts" class="view" hidden>
+    <div class="card">
+      <div class="card-h"><h3>Alerts</h3>
+        <div class="seg small" id="alertFilter"><button data-f="active" class="on">Active</button><button data-f="all">Incl. resolved</button></div>
+        <button id="notifyBtn" class="ghost small">Enable desktop notifications</button>
       </div>
-      <div id="plan" class="plan muted">Press Plan to optimise repairs across the fleet.</div>
+      <div id="alertList"></div>
     </div>
+  </section>
 
+  <!-- MAINTENANCE -->
+  <section id="v-maintenance" class="view" hidden>
+    <div class="card"><div class="card-h"><h3>Technicians</h3><span class="hint" id="shiftTxt"></span>
+      <label class="switch" style="margin-left:auto" title="Request technicians automatically on early wear, 24 h warnings, safety limits and sensor faults"><input type="checkbox" id="adToggle"><span></span><b id="adTxt">Auto-dispatch</b></label></div><div class="techs" id="techs"></div></div>
     <div class="card">
-      <h2>AI assistant <span class="muted">local LLM via Ollama</span></h2>
-      <textarea id="a-q" rows="2" placeholder="e.g. Which tool should we look at first, and why?"></textarea>
-      <div class="form-row">
-        <label><input id="a-ctx" type="checkbox" checked> about selected machine</label>
-        <button id="a-ask">Ask</button><button id="a-wo" class="ghost">Draft work order</button>
+      <div class="card-h"><h3>New work order</h3></div>
+      <form id="woForm" class="row">
+        <select name="machine_id" id="woMachine"></select>
+        <select name="component"><option value="">likely part (auto)</option><option value="pump">Vacuum pump</option><option value="rf_generator">RF generator</option><option value="chiller">Chiller</option></select>
+        <select name="kind"><option value="repair">Repair / replace</option><option value="preventive">Preventive maintenance</option><option value="inspection">Inspection</option></select>
+        <select name="priority"><option value="">priority (auto)</option><option value="1">P1 Critical</option><option value="2">P2 High</option><option value="3">P3 Normal</option></select>
+        <button class="primary">Create &amp; dispatch</button>
+      </form>
+    </div>
+    <div class="card"><div class="card-h"><h3>Work orders</h3>
+      <div class="seg small" id="woFilter"><button data-f="active" class="on">Open</button><button data-f="all">All</button></div></div>
+      <table class="tbl" id="woTbl"></table></div>
+  </section>
+
+  <!-- PROTECTION -->
+  <section id="v-protection" class="view" hidden>
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h"><h3>Auto-Protection (self-healing mode)</h3></div>
+        <label class="switch"><input type="checkbox" id="protToggle"><span></span><b id="protTxt">–</b></label>
+        <p class="muted">When the 24-hour failure warning fires or a critical safety limit is hit, the tool automatically:
+          finishes the current wafer step and <b>holds the lot</b> · drops motor/pump RPM and heater/RF power to <b>safe idle</b> ·
+          sets chiller to <b>100&nbsp;%</b> and <b>closes gas valves</b> · <b>saves telemetry</b> · re-estimates time to breakdown ·
+          raises a <b>P1 work order</b> and dispatches a technician. Production resumes automatically after the repair.</p>
+        <p class="muted admin-hint">Only admins can switch it off.</p>
       </div>
-      <pre id="a-out" class="answer muted">Answers use only the live model output above.</pre>
+      <div class="card demo-only">
+        <div class="card-h"><h3>Simulate anomaly</h3><span class="hint">demo</span></div>
+        <div class="row"><select id="anomMachine"></select>
+          <button class="danger" data-anom="overtemp">🔥 High chamber temperature</button>
+          <button class="danger" data-anom="vibration">〰 Spindle / pump vibration</button></div>
+        <div class="row"><span class="muted">Slow wear instead:</span> <select id="injComp"><option value="pump">Vacuum pump</option><option value="rf_generator">RF generator</option><option value="chiller">Chiller</option></select>
+          <button class="ghost" id="injBtn">Start gradual fault (~30 h)</button></div>
+      </div>
     </div>
+    <div class="protcards" id="protCards"></div>
+    <div class="card"><div class="card-h"><h3>Action log</h3><span class="hint">timestamped, newest first</span></div><ul class="log" id="protLog"></ul></div>
+  </section>
 
-    <div class="card">
-      <h2>Data drift <span class="muted">KS test vs training data</span></h2>
-      <ul id="drift" class="drift"></ul>
+  <!-- ASSISTANT -->
+  <section id="v-assistant" class="view" hidden>
+    <div class="card chat">
+      <div class="card-h"><h3>Maintenance assistant</h3><span class="hint" id="llmStatus"></span></div>
+      <div id="chatLog"></div>
+      <div class="chips" id="chips"></div>
+      <form id="chatForm" class="row"><input id="chatIn" placeholder="Ask anything: 'temperature of ETCH-03 10 hours ago', 'schedule repair for ETCH-05'..." autocomplete="off"><button class="primary">Send</button></form>
     </div>
+  </section>
 
+  <!-- PLANNER -->
+  <section id="v-planner" class="view" hidden>
     <div class="card">
-      <h2>Model quality</h2>
-      <div id="metrics" class="metrics"></div>
+      <div class="card-h"><h3>Maintenance planner</h3><span class="hint">OR-Tools CP-SAT · repair now vs wait for the planned shutdown</span></div>
+      <form id="planForm" class="row">
+        <label>Next planned shutdown in <input type="number" name="shutdown_in_hours" value="72" min="6" max="336"> h</label>
+        <label>Technicians per slot <input type="number" name="technicians" value="1" min="1" max="5"></label>
+        <button class="primary">Optimise</button>
+      </form>
+      <div id="planOut"></div>
     </div>
+    <div class="card"><div class="card-h"><h3>Business impact</h3></div><div class="tiles" id="kpiTiles"></div></div>
+  </section>
+
+  <!-- MODELS -->
+  <section id="v-models" class="view" hidden>
+    <div class="card"><div class="card-h"><h3>Live models</h3><button class="ghost small" id="retrain">Retrain now</button></div><div id="modelOut"></div></div>
+    <div class="card"><div class="card-h"><h3>Validation on real data</h3><span class="hint">honest numbers on public industrial datasets</span></div><div id="realOut"></div></div>
+  </section>
+
+  <!-- AUDIT -->
+  <section id="v-audit" class="view" hidden>
+    <div class="card"><div class="card-h"><h3>Audit log</h3><span class="hint">every sign-in, alert acknowledgement, work order and setting change</span></div><table class="tbl" id="auditTbl"></table></div>
   </section>
 </main>
+
+<div id="toasts"></div>
+
+<dialog id="login">
+  <form method="dialog" id="loginForm">
+    <h3>Admin sign-in</h3>
+    <p class="muted">Choose your position. A one-time code is emailed to the address registered for it.</p>
+    <select id="pos"></select>
+    <button type="button" class="primary" id="sendOtp">Send code</button>
+    <div id="otpBox" hidden>
+      <input id="otp" inputmode="numeric" maxlength="6" placeholder="6-digit code" autocomplete="one-time-code">
+      <button type="button" class="primary" id="verifyOtp">Verify &amp; sign in</button>
+    </div>
+    <p id="loginMsg" class="muted"></p>
+    <div class="row end"><button value="cancel" class="ghost">Close</button></div>
+  </form>
+</dialog>
+
 <script src="/static/app.js"></script>
 </body>
 </html>
