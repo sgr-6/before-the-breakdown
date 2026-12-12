@@ -179,7 +179,9 @@ $("#sendOtp").onclick = async () => {
   $("#sendOtp").disabled = true; $("#loginMsg").textContent = "Sending…";
   try {
     const r = await post("/api/auth/request-otp", { position_id: $("#pos").value });
-    $("#loginMsg").textContent = r.message; $("#otpBox").hidden = false; $("#otp").focus();
+    $("#loginMsg").textContent = r.channel === "email" ? `Code sent to ${r.sent_to}. Check inbox and spam.`
+      : r.email_error ? `Email could not be sent: ${r.email_error} Demo mode: the code is in the server terminal/log.`
+      : "Demo mode: email is not set up, so the code is in the server terminal/log."; $("#otpBox").hidden = false; $("#otp").focus();
   } catch (e) { $("#loginMsg").textContent = e.message; }
   setTimeout(() => ($("#sendOtp").disabled = false), 30000);
 };

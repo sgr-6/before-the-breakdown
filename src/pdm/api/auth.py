@@ -78,6 +78,7 @@ class AuthManager:
                                  "expires": now + settings.otp_minutes * 60}
             self.sent_log[pid] = [*sent, now]
         channel = None
+        fail_reason = None
         if settings.email_configured:
             subject, text, html_body = mailer.otp_email(p["title"], code, settings.otp_minutes, ip)
             try:
@@ -98,11 +99,13 @@ class AuthManager:
                     with self.lock:
                         self.pending.pop(pid, None)
                     raise HTTPException(502, f"Could not send the code. {reason}") from e
+                fail_reason = reason
                 log.warning("Email failed (%s); falling back to the server log because PDM_DEV_OTP=true", reason)
         if channel:
             pass
         elif settings.dev_otp:
-            log.warning("PDM_DEV_OTP: sign-in code for %s is %s (email not configured)", p["title"], code)
+            log.warning("PDM_DEV_OTP: sign-in code for %s is %s (%s)", p["title"], code,
+                        "email failed" if fail_reason else "email not configured")
             print(f"\n*** DEV OTP for {p['title']}: {code} ***\n", flush=True)
             channel = "server-log"
         else:
@@ -110,7 +113,8 @@ class AuthManager:
                 self.pending.pop(pid, None)
             raise HTTPException(503, "Email service is not configured on the server (SMTP_USER / SMTP_PASSWORD "
                                      "in .env).")
-        return {"sent_to": mask_email(p["email"]), "channel": channel, "expires_in_s": int(settings.otp_minutes * 60)}
+        return {"sent_to": mask_email(p["email"]), "channel": channel, "expires_in_s": int(settings.otp_minutes * 60),
+                "email_error": fail_reason}
 
     def verify(self, pid: str, code: str) -> tuple[str, dict]:
         p = self._position(pid)

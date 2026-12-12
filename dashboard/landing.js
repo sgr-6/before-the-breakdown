@@ -186,7 +186,7 @@ $("#sendCode").onclick = async () => {
   try {
     const r = await api("/api/auth/request-otp", { position_id: chosen.id });
     msg.className = "msg ok";
-    msg.textContent = r.channel === "email" ? `📬 Code sent to ${r.sent_to}. Check inbox (and spam).` : `🧪 Demo mode: the code was printed in the server log.`;
+    msg.textContent = r.channel === "email" ? `📬 Code sent to ${r.sent_to}. Check inbox (and spam).` : (r.email_error ? `⚠️ Email could not be sent: ${r.email_error} 🧪 Demo mode: the code is in the server terminal/log instead.` : `🧪 Demo mode: email is not set up, so the code was printed in the server terminal/log.`);
     $("#otpBoxes").hidden = false; $$("#otpBoxes input").forEach((i) => (i.value = "")); $("#otpBoxes input").focus();
     let s = 30;
     const iv = setInterval(() => { btn.textContent = `Resend in ${s--} s`; if (s < 0) { clearInterval(iv); btn.disabled = false; btn.textContent = "📨 Resend code"; } }, 1000);
