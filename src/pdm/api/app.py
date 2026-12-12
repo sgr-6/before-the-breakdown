@@ -103,12 +103,14 @@ class TechReq(BaseModel):
 
 @app.get("/api/auth/positions")
 def auth_positions():
-    return [{"id": p["id"], "title": p["title"], "active": bool(p.get("email"))} for p in positions()]
+    return [{"id": p["id"], "title": p["title"], "active": bool(p.get("email")) or not settings.admin_otp,
+             "otp": settings.admin_otp} for p in positions()]
 
 
 @app.get("/api/me")
 def me(user=Depends(current_user)):
     return {**user, "email_configured": settings.email_configured, "dev_otp": settings.dev_otp,
+            "admin_otp": settings.admin_otp,
             "demo_controls": DEMO_CONTROLS or user["role"] == "admin"}
 
 
@@ -120,6 +122,21 @@ def request_otp(req: OtpReq, request: Request):
     return out
 
 
+def _set_session(request: Request, response: Response, token: str, user: dict) -> dict:
+    svc = get_service()
+    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=secure,
+                        max_age=int(settings.session_hours * 3600))
+    svc.store.audit(user["name"], "admin", "signed_in", user["email"] or "no code (ADMIN_OTP off)", svc.sim.hour)
+    return user
+
+
+@app.post("/api/auth/direct")
+def direct_sign_in(req: OtpReq, request: Request, response: Response):
+    token, user = AUTH.direct(req.position_id)
+    return _set_session(request, response, token, user)
+
+
 @app.post("/api/auth/verify")
 def verify(req: VerifyReq, request: Request, response: Response):
     svc = get_service()
@@ -128,11 +145,7 @@ def verify(req: VerifyReq, request: Request, response: Response):
     except HTTPException:
         svc.store.audit(req.position_id, "admin", "otp_failed", request.client.host if request.client else "")
         raise
-    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-    response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=secure,
-                        max_age=int(settings.session_hours * 3600))
-    svc.store.audit(user["name"], "admin", "signed_in", user["email"], svc.sim.hour)
-    return user
+    return _set_session(request, response, token, user)
 
 
 @app.post("/api/auth/logout")

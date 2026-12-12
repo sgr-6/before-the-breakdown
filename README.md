@@ -53,6 +53,7 @@ speed buttons, **Pause** and **+1 h** to walk through it hour by hour.
 | `GMAIL_RELAY_URL`, `GMAIL_RELAY_SECRET` | **Recommended email route.** Deploy `scripts/gmail_relay.gs` as a Google Apps Script web app; mail is sent from your Gmail over HTTPS. This works on Render's free plan, which blocks SMTP ports. |
 | `BREVO_API_KEY`, `MAIL_FROM` | Alternative HTTPS route through the Brevo transactional email API (300 mails/day free). |
 | `SMTP_USER`, `SMTP_PASSWORD` | Gmail SMTP with an **App Password**. It only works where ports 465/587 are open, so not on the Render free plan. |
+| `ADMIN_OTP` | `false` (default): managers sign in by picking their position, no code. `true`: a 6-digit code is emailed first (needs an email route above). |
 | `PDM_DEV_OTP` | `true` prints sign-in codes in the server log while email isn't set up. Keep it `false` on a public server. |
 | `AUTO_DISPATCH` | Request technicians automatically (default `true`). |
 | `DEMO_CONTROLS` | Allow anyone to inject demo faults (default `true`). |
@@ -71,7 +72,7 @@ Admin positions and their emails are in `config/admins.json`; the technician ros
 
 Role checks are enforced on the server, not only hidden in the UI.
 
-To sign in as an admin, pick a position (for example Plant Manager). A 6-digit code, valid for 5 minutes, is emailed to that position's address. The code is stored only as a salted hash. Limits: one resend every 30 s, 5 codes per 15 min, 5 wrong attempts. The session lives in an HttpOnly, SameSite=strict cookie.
+To sign in as an admin, pick a position (for example Plant Manager). With `ADMIN_OTP=false` (current default) that is all. With `ADMIN_OTP=true`, a 6-digit code, valid for 5 minutes, is emailed to that position's address. The code is stored only as a salted hash. Limits: one resend every 30 s, 5 codes per 15 min, 5 wrong attempts. The session lives in an HttpOnly, SameSite=strict cookie.
 
 ## Demo script (about 3 minutes)
 

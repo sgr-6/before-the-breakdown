@@ -80,6 +80,7 @@ class Settings:
     email_critical_alerts = env_bool("EMAIL_CRITICAL_ALERTS", True)
     # Auth
     auto_dispatch = env_bool("AUTO_DISPATCH", True)  # request technicians automatically
+    admin_otp = env_bool("ADMIN_OTP", False)  # true = managers need an emailed code; false = pick position and enter
     dev_otp = env_bool("PDM_DEV_OTP", False)  # print OTP to server log when email isn't configured
     session_hours = float(env("SESSION_HOURS", "8"))
     otp_minutes = float(env("OTP_MINUTES", "5"))

@@ -90,7 +90,9 @@ def admin_login(client, caplog):
     with caplog.at_level(logging.WARNING, logger="pdm.auth"):
         r = client.post("/api/auth/request-otp", json={"position_id": "plant_manager"})
     assert r.status_code == 200 and r.json()["channel"] == "server-log"
-    code = caplog.records[-1].getMessage().split()[-4]
+    import re
+
+    code = re.search(r" is (\d{6})", caplog.records[-1].getMessage()).group(1)
     assert client.post("/api/auth/verify", json={"position_id": "plant_manager", "code": "000000" if code != "000000"
                                                  else "111111"}).status_code == 401
     r = client.post("/api/auth/verify", json={"position_id": "plant_manager", "code": code})
@@ -218,6 +220,20 @@ def test_admin_flow(client, caplog):
     assert any(a["action"] == "signed_in" for a in audit) and any(a["action"] == "auto_protection" for a in audit)
     a = client.post("/api/ask", json={"question": "cost to repair ETCH-01"}).json()
     assert "$" in a["answer"]
+    client.post("/api/auth/logout")
+    assert client.get("/api/me").json()["role"] == "technician"
+
+
+def test_direct_admin_sign_in_when_otp_off(client, monkeypatch):
+    from pdm.config import settings
+
+    monkeypatch.setattr(settings, "admin_otp", True)
+    assert client.post("/api/auth/direct", json={"position_id": "plant_manager"}).status_code == 403
+    monkeypatch.setattr(settings, "admin_otp", False)
+    assert all(p["active"] and not p["otp"] for p in client.get("/api/auth/positions").json())
+    r = client.post("/api/auth/direct", json={"position_id": "general_manager"})
+    assert r.status_code == 200 and r.json()["role"] == "admin"
+    assert client.get("/api/me").json()["role"] == "admin"
     client.post("/api/auth/logout")
     assert client.get("/api/me").json()["role"] == "technician"
 

@@ -23,6 +23,8 @@ services:
         value: "Fore-Sense · Fab Monitoring"
       - key: EMAIL_CRITICAL_ALERTS
         value: "true"
+      - key: ADMIN_OTP             # false = managers pick a position and go in; true = emailed code required
+        value: "false"
       - key: PDM_DEV_OTP           # never print sign-in codes to logs on a public server
         value: "false"
       - key: AUTO_DISPATCH

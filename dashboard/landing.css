@@ -267,3 +267,7 @@ h1 .grad { background: linear-gradient(90deg, #3fd8de, #7ef0ff, #a78bfa, #3fd8de
 .track span:nth-child(5n+1) { color: var(--cyan); } .track span:nth-child(5n+2) { color: var(--violet); } .track span:nth-child(5n+3) { color: var(--amber); }
 .track span:nth-child(5n+4) { color: var(--green); } .track span:nth-child(5n) { color: var(--pink); }
 @media (max-width: 900px) { .tag-online { position: static; margin-bottom: 8px; } }
+
+#lToast { position: fixed; left: 50%; bottom: 30px; transform: translate(-50%, 40px); opacity: 0; z-index: 60; padding: 14px 22px; border-radius: 14px;
+  background: rgba(9, 20, 32, .95); border: 1px solid var(--accent); font-weight: 600; transition: .35s; pointer-events: none; }
+#lToast.show { opacity: 1; transform: translate(-50%, 0); }

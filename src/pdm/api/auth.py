@@ -116,6 +116,23 @@ class AuthManager:
         return {"sent_to": mask_email(p["email"]), "channel": channel, "expires_in_s": int(settings.otp_minutes * 60),
                 "email_error": fail_reason}
 
+    def _session(self, pid: str, p: dict) -> tuple[str, dict]:
+        token = secrets.token_urlsafe(32)
+        user = {"role": "admin", "position_id": pid, "name": p["title"], "email": mask_email(p.get("email", "")),
+                "expires": time.time() + settings.session_hours * 3600}
+        self.sessions[token] = user
+        return token, user
+
+    def direct(self, pid: str) -> tuple[str, dict]:
+        """Sign in without a code. Only allowed while ADMIN_OTP is off."""
+        if settings.admin_otp:
+            raise HTTPException(403, "This server requires an emailed sign-in code.")
+        p = next((p for p in positions() if p["id"] == pid), None)
+        if p is None:
+            raise HTTPException(404, "Unknown position")
+        with self.lock:
+            return self._session(pid, p)
+
     def verify(self, pid: str, code: str) -> tuple[str, dict]:
         p = self._position(pid)
         with self.lock:
@@ -131,11 +148,7 @@ class AuthManager:
                 left = 5 - rec["attempts"]
                 raise HTTPException(401, f"Wrong code. {left} attempt(s) left.")
             self.pending.pop(pid, None)
-            token = secrets.token_urlsafe(32)
-            user = {"role": "admin", "position_id": pid, "name": p["title"], "email": mask_email(p["email"]),
-                    "expires": time.time() + settings.session_hours * 3600}
-            self.sessions[token] = user
-        return token, user
+            return self._session(pid, p)
 
     def user(self, request: Request) -> dict:
         token = request.cookies.get(COOKIE)

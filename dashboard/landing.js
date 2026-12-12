@@ -141,8 +141,8 @@ let chosen = null, techId = null;
 async function roles() {
   const [me, pos] = await Promise.all([api("/api/me").catch(() => ({ role: "technician" })), api("/api/auth/positions").catch(() => [])]);
   const cards = [`<button class="role reveal in" data-role="technician"><span class="tag">no password</span><span class="em">👷</span><h3>Technician</h3><p>Jobs, sensor readings, alerts and repair steps. Straight in.</p></button>`];
-  pos.forEach((p) => cards.push(`<button class="role reveal in ${p.active ? "" : "disabled"}" data-role="${esc(p.id)}" data-title="${esc(p.title)}" ${p.active ? "" : 'aria-disabled="true"'}>
-      <span class="tag lock">${p.active ? "🔐 email code" : "not set up"}</span><span class="em">${ICONS[p.id] || "👤"}</span><h3>${esc(p.title)}</h3><p>${esc(BLURB[p.id] || "Manager access with one-time code.")}</p></button>`));
+  pos.forEach((p) => cards.push(`<button class="role reveal in ${p.active ? "" : "disabled"}" data-role="${esc(p.id)}" data-title="${esc(p.title)}" data-otp="${p.otp}" ${p.active ? "" : 'aria-disabled="true"'}>
+      <span class="tag lock">${!p.active ? "not set up" : p.otp ? "🔐 email code" : "manager"}</span><span class="em">${ICONS[p.id] || "👤"}</span><h3>${esc(p.title)}</h3><p>${esc(BLURB[p.id] || "Manager access with one-time code.")}</p></button>`));
   if (me.role === "admin") cards.unshift(`<button class="role reveal in" data-role="continue"><span class="tag">signed in</span><span class="em">✅</span><h3>Continue as ${esc(me.name)}</h3><p>Your session is still active.</p></button>`);
   $("#roleGrid").innerHTML = cards.join("");
   $$(".role").forEach((b) => {
@@ -168,6 +168,11 @@ async function pick(b) {
     return showPanel("techPanel");
   }
   chosen = { id: role, title: b.dataset.title };
+  if (b.dataset.otp !== "true") {  // ADMIN_OTP off: straight in
+    try { const u = await api("/api/auth/direct", { position_id: role }); confetti(); toastMsg(`✅ Welcome, ${u.name}!`); setTimeout(() => enter("/app"), 900); }
+    catch (e) { toastMsg("⚠️ " + e.message); }
+    return;
+  }
   $("#otpTitle").textContent = `${ICONS[role] || "🔐"} ${chosen.title} sign-in`;
   $("#otpInfo").textContent = "We'll email a 6-digit code to the address registered for this position. It is valid for 5 minutes.";
   $("#otpBoxes").hidden = true; $("#otpMsg").textContent = ""; $("#otpMsg").className = "msg";
@@ -221,6 +226,12 @@ async function verify() {
     $("#otpBoxes").classList.add("shake"); setTimeout(() => $("#otpBoxes").classList.remove("shake"), 450);
     boxes.forEach((b) => (b.value = "")); boxes[0].focus();
   }
+}
+
+function toastMsg(t) {
+  let el = $("#lToast");
+  if (!el) { el = document.createElement("div"); el.id = "lToast"; document.body.appendChild(el); }
+  el.textContent = t; el.className = "show"; clearTimeout(el._t); el._t = setTimeout(() => (el.className = ""), 2600);
 }
 
 function confetti() {

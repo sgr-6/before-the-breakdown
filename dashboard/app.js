@@ -173,9 +173,20 @@ async function openLogin() {
   const pos = await api("/api/auth/positions");
   $("#pos").innerHTML = pos.map((p) => `<option value="${esc(p.id)}" ${p.active ? "" : "disabled"}>${esc(p.title)}${p.active ? "" : " (not set up)"}</option>`).join("");
   $("#otpBox").hidden = true; $("#loginMsg").textContent = ""; $("#otp").value = "";
+  S.adminOtp = pos.length ? pos[0].otp : true;
+  $("#sendOtp").textContent = S.adminOtp ? "Send code" : "Sign in";
+  $("#loginIntro").textContent = S.adminOtp ? "Choose your position. A one-time code is emailed to the address registered for it."
+    : "Choose your position to sign in.";
   $("#login").showModal();
 }
 $("#sendOtp").onclick = async () => {
+  if (!S.adminOtp) {
+    try {
+      await post("/api/auth/direct", { position_id: $("#pos").value });
+      $("#login").close(); await loadMe(); toast("Signed in", `Welcome, ${S.me.name}.`, "info"); render();
+    } catch (e) { $("#loginMsg").textContent = e.message; }
+    return;
+  }
   $("#sendOtp").disabled = true; $("#loginMsg").textContent = "Sending…";
   try {
     const r = await post("/api/auth/request-otp", { position_id: $("#pos").value });
