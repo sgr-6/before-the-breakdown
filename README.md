@@ -3,6 +3,10 @@
 **See failures before they happen.** Predictive maintenance for semiconductor fab equipment
 (Metanoia 2026, PS 03 "Before the Breakdown").
 
+Built in 12 hours by a team of four at **METANOIA 2026**, a national-level hackathon, where it placed in the
+**top 10 of about 100 teams**. On the real Lam 9600 plasma-etch dataset the live detector catches
+**20 of 21 faults at 5 % false alarms**. Python, FastAPI, LightGBM, SHAP and OR-Tools.
+
 A live fleet of plasma-etch tools, each watched through 15 sensors. Fore-Sense:
 
 - spots unusual behaviour against each tool's *learned normal*;
