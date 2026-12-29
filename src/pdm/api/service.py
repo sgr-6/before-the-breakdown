@@ -18,6 +18,7 @@ import pandas as pd
 
 from pdm.config import ROOT, RUNTIME_DIR, load_json, settings
 from pdm.data.features import compute_features, data_quality, feature_columns
+from pdm.data.live_feed import LiveFeed
 from pdm.data.simulator import (
     BASELINE,
     COMPONENT_LABELS,
@@ -47,12 +48,17 @@ COSTS = Costs()
 
 class FleetService:
     def __init__(self, n_machines: int | None = None, seed: int = 42, bundle: dict | None = None,
-                 store: Store | None = None):
+                 store: Store | None = None, source: str | None = None, live_dir: str | Path | None = None):
         if bundle is None and not BUNDLE_PATH.exists():
             print("No trained models found; training now (about 25 s)...")
             bundle = train(verbose=False)
         self.scorer = Scorer(bundle)
-        self.sim = FabSimulator(n_machines=n_machines or settings.n_machines, seed=seed)
+        mode = (source or settings.data_source or "sim").strip().lower()
+        self.external = mode in ("live", "file", "external")
+        if self.external:
+            self.sim = LiveFeed(live_dir)
+        else:
+            self.sim = FabSimulator(n_machines=n_machines or settings.n_machines, seed=seed)
         self.incident_rng = np.random.default_rng(seed + 7)  # separate stream: live incidents
         self.lock = threading.RLock()
         self.store = store or Store()
@@ -81,14 +87,22 @@ class FleetService:
     # ------------------------------------------------------------------ setup
     def _baselines(self):
         """Per-machine 'learned normal' band for each sensor, from its healthy warm-up period."""
-        self.normal = {}
-        for mid in self.sim.machines:
-            f = self.sim.frame(mid)
-            band = {}
-            for s in SENSORS:
-                dev = (f[s] - f[f"sp_{s}"]).dropna()
-                band[s] = (float(dev.median()), float(max(dev.std(), BASELINE[s][1])))
-            self.normal[mid] = band
+        self.normal = {mid: self._baseline_for(mid) for mid in self.sim.machines}
+
+    def _baseline_for(self, mid: str) -> dict:
+        """Normal band from observed setpoint deviations; falls back to the healthy baseline."""
+        band = {}
+        f = self.sim.frame(mid)
+        for s in SENSORS:
+            mu, sd = 0.0, BASELINE[s][1]
+            if len(f) >= 3 and s in f:
+                sp = f[f"sp_{s}"] if f"sp_{s}" in f else BASELINE[s][0]
+                dev = (f[s].astype(float) - sp).dropna()
+                if len(dev) >= 3:
+                    mu = float(dev.median())
+                    sd = float(max(dev.std(), BASELINE[s][1] * 0.5))
+            band[s] = (mu, sd)
+        return band
 
     # ------------------------------------------------------------------ simulation loop
     def tick(self, hours: int = 1) -> None:
@@ -109,7 +123,8 @@ class FleetService:
         for kind, wo in self.dispatcher.tick(h):
             self._on_work_order(kind, wo)
         for mid, m in self.sim.machines.items():
-            acc = self.hours[mid]
+            acc = self.hours.setdefault(mid, {"running": 0, "safe_idle": 0, "down_unplanned": 0,
+                                              "down_planned": 0})
             if m.is_down:
                 acc["down_planned" if mid in self.planned_down else "down_unplanned"] += 1
             elif m.mode == "safe_idle":
@@ -172,12 +187,21 @@ class FleetService:
     # ------------------------------------------------------------------ scoring
     def _score(self) -> None:
         frames = [self.sim.frame(m, last=30) for m in self.sim.machines]
-        df = pd.concat([f for f in frames if len(f)], ignore_index=True)
+        frames = [f for f in frames if len(f)]
+        if not frames:
+            return
+        df = pd.concat(frames, ignore_index=True)
         feats = compute_features(df).groupby("machine_id", sort=False).tail(1)
         self.feat_hist.append(feats[feature_columns()])
         results = {r["machine_id"]: r for r in self.scorer.score(feats)}
         for mid, m in self.sim.machines.items():
-            r = results[mid]
+            r = results.get(mid)
+            if r is None:
+                continue
+            if mid not in self.normal:
+                self.normal[mid] = self._baseline_for(mid)
+            if mid not in self.risk_hist:
+                self.risk_hist[mid] = deque(maxlen=500)
             r["status"] = "down" if m.is_down else ("safe_idle" if m.mode == "safe_idle" else "running")
             r["down_hours_left"] = m.down_hours
             r["planned_stop"] = mid in self.planned_down
@@ -199,9 +223,14 @@ class FleetService:
                 self._event(mid, "alert", f"{mid} risk now {r['risk_level'].upper()} ({r['risk']:.0%} in 24 h), "
                             f"likely {r['component']['label']}; {why}.")
             self.scores[mid] = r
-            self.risk_hist[mid].append({"hour": self.sim.hour, "risk": r["risk"], "anomaly": r["anomaly"],
-                                        "mspc": r["mspc"], "rul": r["rul"]["median"],
-                                        "rul_eff": r["rul_effective"], "down": m.is_down, "mode": m.mode})
+            entry = {"hour": self.sim.hour, "risk": r["risk"], "anomaly": r["anomaly"],
+                     "mspc": r["mspc"], "rul": r["rul"]["median"],
+                     "rul_eff": r["rul_effective"], "down": m.is_down, "mode": m.mode}
+            hist = self.risk_hist[mid]
+            if hist and hist[-1]["hour"] == self.sim.hour:  # rescore of the same hour (file edit) -> replace
+                hist[-1] = entry
+            else:
+                hist.append(entry)
 
     # ------------------------------------------------------------------ alerts
     def _evaluate_alerts(self):
@@ -458,6 +487,8 @@ class FleetService:
 
     def _maybe_incident(self):
         """Live demo: now and then a healthy tool develops a serious problem on its own."""
+        if self.external:  # the real feed decides what happens, never the simulator
+            return
         rate = settings.live_incidents_per_day / 24
         if rate <= 0 or self.incident_rng.random() >= rate:
             return
@@ -478,6 +509,51 @@ class FleetService:
             self._event(mid, "inject", f"Demo: simulated {what} on {mid} ({COMPONENT_LABELS[comp]} degrading fast).")
             self.store.audit(user["name"], user["role"], "simulate_anomaly", f"{mid} {kind}", self.sim.hour)
             return comp
+
+    def ingest(self, rows, machine_id=None, user=None) -> dict:
+        """Accept external readings, rescore immediately, return the fresh risk.
+
+        Available only when the server runs with PDM_DATA_SOURCE=live. The same
+        row can also arrive by dropping a CSV/JSONL file in PDM_LIVE_DIR; both
+        paths end here and feed the identical feature + model pipeline.
+        """
+        if not self.external:
+            raise RuntimeError("This server is running the built-in simulator. Start it with "
+                               "PDM_DATA_SOURCE=live to accept external readings.")
+        with self.lock:
+            accepted = self.sim.ingest(rows, machine_id)
+            for mid in accepted:
+                self.hours.setdefault(mid, {"running": 0, "safe_idle": 0, "down_unplanned": 0,
+                                            "down_planned": 0})
+                if mid not in self.normal:
+                    self.normal[mid] = self._baseline_for(mid)
+            self._score()
+            self._evaluate_alerts()
+            machines = []
+            for mid in accepted:
+                r = self.scores.get(mid)
+                if not r:
+                    continue
+                machines.append({"machine_id": mid, "status": r["status"], "risk": round(r["risk"], 4),
+                                 "risk_level": r["risk_level"], "anomaly": round(r["anomaly"], 4),
+                                 "component": r["component"]["label"], "rul_hours": round(r["rul"]["median"]),
+                                 "reasons": [x["text"] for x in r["reasons"][:3]],
+                                 "notice": None if r["risk_level"] == "low" else "check the dashboard"})
+            if user:
+                self.store.audit(user["name"], user["role"], "ingest",
+                                 f"{len(rows)} row(s) -> {', '.join(accepted)}", self.sim.hour)
+            return {"ok": True, "accepted": accepted, "hour": self.sim.hour, "machines": machines}
+
+    def source_info(self) -> dict:
+        with self.lock:
+            if not self.external:
+                return {"mode": "simulator", "detail": "Built-in FabSimulator (demo). Set PDM_DATA_SOURCE=live "
+                                                       "to connect real readings.",
+                        "machines": {m: {"rows": len(self.sim.readings[m]),
+                                         "last_hour": (self.sim.readings[m][-1]["hour"]
+                                                       if self.sim.readings[m] else None)}
+                                     for m in self.sim.machines}}
+            return self.sim.info()
 
     def set_protection(self, enabled: bool, mid: str | None, user):
         with self.lock:
@@ -534,6 +610,7 @@ class FleetService:
             ms = [self._public_machine(r, user) for r in self.scores.values()]
             return {
                 "hour": self.sim.hour, "tick_seconds": self.tick_seconds, "paused": self.paused,
+                "data_source": "live" if self.external else "simulator",
                 "machines": ms,
                 "summary": {lvl: sum(m["risk_level"] == lvl and m["status"] != "down" for m in ms)
                             for lvl in ("low", "medium", "high")}
@@ -638,16 +715,18 @@ class FleetService:
         with self.lock:
             r = self.scores[mid]
         comp = component or r["component"]["name"]
+        part_cost = COSTS.part_cost_for(comp)
+        unplanned = COSTS.unplanned_for(part_cost)
         p = fail_prob_within(r, shutdown_in_hours)
-        wait = p * COSTS.unplanned + (1 - p) * COSTS.at_shutdown
-        now = COSTS.planned_now
+        wait = p * unplanned + (1 - p) * part_cost
+        now = COSTS.planned_now_for(part_cost)
         rec = "repair now" if now < wait else "wait for the planned shutdown"
         return {"machine_id": mid, "component": comp, "component_label": COMPONENT_LABELS[comp],
-                "p_fail_before_shutdown": p, "shutdown_in_hours": shutdown_in_hours,
-                "cost_fix_now": now, "expected_cost_wait": wait, "cost_run_to_failure": COSTS.unplanned,
-                "recommendation": rec, "saving_vs_run_to_failure": COSTS.unplanned - min(now, wait),
-                "assumptions": {"downtime_per_hour": COSTS.downtime_per_hour, "unplanned": COSTS.unplanned,
-                                "planned_now": COSTS.planned_now, "part_at_shutdown": COSTS.at_shutdown}}
+                "p_fail_before_shutdown": p, "shutdown_in_hours": shutdown_in_hours, "currency": "INR",
+                "cost_fix_now": now, "expected_cost_wait": wait, "cost_run_to_failure": unplanned,
+                "recommendation": rec, "saving_vs_run_to_failure": unplanned - min(now, wait),
+                "assumptions": {"downtime_per_hour": COSTS.downtime_per_hour, "unplanned": unplanned,
+                                "planned_now": now, "part_at_shutdown": part_cost}}
 
     def plan(self, shutdown_in_hours=72.0, technicians=1) -> dict:
         with self.lock:
@@ -680,8 +759,16 @@ class FleetService:
                    "work_orders_completed": sum(w.status == "completed" for w in self.dispatcher.orders.values()),
                    "auto_protection_engagements": sum(1 for e in self.mitigation.log if e["kind"] == "trigger")}
             if user["role"] == "admin":
-                out["cost_of_failures"] = n_fail * COSTS.unplanned
-                out["cost_avoided"] = len(self.prevented) * (COSTS.unplanned - COSTS.planned_now)
+                out["cost_of_failures"] = sum(
+                    COSTS.unplanned_hours * COSTS.downtime_per_hour + COSTS.scrap_cost
+                    + sum(COSTS.part_cost_for(c) for c in f["components"])
+                    for f in self.failures
+                )
+                out["cost_avoided"] = sum(
+                    COSTS.unplanned_for(COSTS.part_cost_for(p["component"]))
+                    - COSTS.planned_now_for(COSTS.part_cost_for(p["component"]))
+                    for p in self.prevented
+                )
             return out
 
     def drift(self) -> list[dict]:

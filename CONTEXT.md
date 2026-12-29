@@ -73,6 +73,15 @@ Other model results:
 
   This is an honest negative result for unseen tools at hourly resolution.
 
+**External live data interface:** the built-in simulator is still the default demo source, but the app now also accepts real plant data with `PDM_DATA_SOURCE=live`:
+
+- `POST /api/ingest` accepts JSON rows (15 sensors + optional `sp_*` setpoints, `machine_id`, `hour`/`timestamp`, mode/lot/actuator fields), normalises them and returns the freshly computed risk in the same response;
+- `src/pdm/data/live_feed.py` implements a watched-directory feed: `.csv`, `.jsonl` and `.json` files in `PDM_LIVE_DIR` (default `data/live/`) are reloaded whenever their mtime/size changes, so editing a file changes the live score within one tick + one UI poll; the last 500 rows per tool are buffered;
+- `GET /api/ingest/schema` serves the machine-readable contract, `GET /api/source` reports the active source and row counts, `GET /api/status` includes `data_source`;
+- `scripts/live_gateway.py` streams realistic rows over HTTP or into the watched CSV (scenarios: healthy, chiller, pump, rf);
+- simulated fault injection returns 409 in live mode; the same feature/model/alert/planner pipeline runs unchanged on external data; `DATA_FLOW.md` is the deep-dive document and judge Q&A sheet;
+- seed files `data/live/ETCH-09.csv` and `ETCH-10.csv` provide an editable healthy fleet; tests in `tests/test_live_feed.py`.
+
 **New backend layout:**
 
 - `src/pdm/config.py`: `.env` loader and `Settings`.
@@ -82,7 +91,8 @@ Other model results:
 - `src/pdm/api/mailer.py`: Gmail SMTP with HTML templates.
 - `src/pdm/api/chatbot.py`: OpenRouter, key rotation, 16 tools, offline fallback. It replaces `assistant.py` and Ollama.
 - `src/pdm/ops/`: `store.py` (SQLite audit), `alerts.py`, `playbook.py`, `technicians.py`, `mitigation.py`.
-- `config/admins.json`: positions; only the Plant Manager has an email (plant.manager@example.com).
+- `src/pdm/money.py`: Indian-rupee formatting (`₹`, lakh, crore) shared by the planner, assistant and UI.
+- `config/admins.json`: the single Plant Manager position (plant.manager@example.com).
 - `config/technicians.json`: 5 technicians.
 
 **Alerts:** the alert engine covers:
@@ -119,7 +129,7 @@ Protection is released automatically when the work order completes.
 
 **Secrets:** `.env` (gitignored) holds the OpenRouter keys. One of the 5 pasted keys returns 401 and is skipped automatically. `SMTP_PASSWORD` is still empty, so OTP codes go to the server log while `PDM_DEV_OTP=true`.
 
-**Tests:** 16 pytest tests covering roles, OTP rules, alert debounce, auto-protection, auto-dispatch, the work-order lifecycle and the offline assistant. `ruff` is clean.
+**Tests:** 18 pytest tests covering roles, OTP rules, alert debounce, auto-protection, auto-dispatch, the work-order lifecycle, INR formatting and the offline assistant. `ruff` is clean.
 
 ---
 
@@ -574,16 +584,21 @@ Keys:
 
 | Parameter | Default |
 |---|---|
-| downtime_per_hour | $20,000 (lost wafer output of one etch tool) |
+| downtime_per_hour | ₹12,00,000 (lost wafer output of one etch tool) |
 | unplanned_hours | 12 h (diagnose, get parts, requalify) |
-| scrap_cost | $40,000 (wafers in the chamber at failure) |
+| scrap_cost | ₹35,00,000 (wafers in the chamber at failure) |
 | planned_hours | 4 h (planned swap, parts staged) |
-| part_cost | $15,000 |
+| part_costs | pump ₹8.5 L, RF generator ₹18 L, chiller ₹9 L |
+| fallback_part_cost | ₹12 L (unknown part) |
 
-Derived:
-- **unplanned** = 12 × 20k + 40k + 15k = **$295,000**;
-- **planned_now** = 4 × 20k + 15k = **$95,000**;
-- **at_shutdown** = part only = **$15,000** (downtime already scheduled).
+Derived for each part:
+- **unplanned** = 12 × ₹12 L + ₹35 L + part. Pump ≈ **₹1.875 crore**, RF generator
+  ≈ **₹1.97 crore**, chiller ≈ **₹1.88 crore**.
+- **planned_now** = 4 × ₹12 L + part. Pump ≈ **₹56.5 L**, RF generator ≈ **₹66 L**,
+  chiller ≈ **₹57 L**.
+- **at_shutdown** = part only (downtime already scheduled).
+
+All amounts are in Indian rupees. The UI formats large values as lakh (L) and crore (Cr).
 
 ### 11.2 Decision logic
 
@@ -592,9 +607,9 @@ Derived:
 1. **Candidates:** running machines with P(fail before shutdown) ≥ `min_risk` (10%). Healthy
    machines are left for routine maintenance.
 2. **Repair slots:** start times 0, 6, 12, … < shutdown_in_hours.
-3. **Cost of repairing in slot t:** `P(fail before t) × unplanned + (1 − P(fail before t)) × planned_now`
-   (P = 0 for t = 0).
-4. **Cost of waiting for the shutdown:** `P(fail before shutdown) × unplanned + (1 − P) × at_shutdown`.
+3. **Cost of repairing in slot t:** `P(fail before t) × unplanned + (1 − P) × planned_now`,
+   using that machine's part price (P = 0 for t = 0).
+4. **Cost of waiting for the shutdown:** `P(fail before shutdown) × unplanned + (1 − P) × part_price`.
 5. **OR-Tools CP-SAT model:**
    - Boolean x[machine, slot] and wait[machine].
    - Exactly one option per machine.
@@ -606,15 +621,14 @@ Derived:
      machine_id, component, component_label, risk_24h, p_fail_before_shutdown, action
      (`fix_now` | `wait_for_shutdown`), start_in_hours, expected_cost, cost_if_wait,
      cost_if_fix_now, run_to_failure_cost, and `why` (one sentence).
-   - Totals: `expected_cost_plan`, `expected_cost_run_to_failure` (= unplanned × number of
-     candidates), `expected_saving` (= run-to-failure − plan).
-   - Also `costs`, `shutdown_in_hours`, `technicians`, `slot_hours` and a `note`.
+   - Totals: `expected_cost_plan`, `expected_cost_run_to_failure` (Σ part-specific unplanned
+     cost), `expected_saving` (= run-to-failure − plan).
+   - Also `currency: "INR"`, `costs`, `shutdown_in_hours`, `technicians`, `slot_hours` and a `note`.
 7. **Framing:** every worn part must be replaced eventually. Run-to-failure means each one
-   breaks unplanned ($295k); the plan picks the cheapest expected option for each.
+   breaks unplanned (about ₹1.9 crore); the plan picks the cheapest expected option for each.
 
-Example from the live test (3 injected faults, 72 h, 1 technician): plan $624,794 vs
-run-to-failure $1,770,000, so the **expected saving is $1,145,206**. Decisions were
-ETCH-02 now, ETCH-07 in 6 h, ETCH-05 in 12 h, ETCH-04 in 18 h, ETCH-08 in 24 h, and ETCH-06 wait.
+The demo reports the expected saving in rupees; a three-fault plan typically saves over ₹1 crore.
+
 
 ---
 
@@ -894,22 +908,10 @@ Test positive rate: **19.4%**.
 - `tests/conftest.py` sets `PDM_NO_LOOP=1` and `OLLAMA_URL=http://127.0.0.1:9` (a closed port,
   so the assistant must 503). The session fixture `small_bundle` trains on 12 tools × 1200 h
   (seed 3) without saving.
-- `tests/test_pipeline.py`, **8 tests, all passing** (~7 s):
-  1. `test_labels_are_forward_looking`: RUL decreases by 1 per hour toward each failure;
-     `fail_24h ⇔ rul ≤ 24`; components valid; labels binary.
-  2. `test_wear_shows_in_sensors`: vibration near pump failures > healthy + 0.3.
-  3. `test_features_have_no_lookahead`: features on truncated data equal features on full data;
-     36 columns; no NaN.
-  4. `test_model_outputs`: risk and anomaly in [0, 1]; 0 ≤ lo ≤ median ≤ hi ≤ cap; valid part;
-     probabilities sum to 1; no reasons when low; `fail_prob_within` monotonic; planner
-     saving = run-to-failure − plan.
-  5. `test_metrics_reported`: PR-AUC in [0, 1]; conformal coverage ≥ 0.5.
-  6. `test_api_status_history`: status, history shape, 404 for an unknown machine, `/` serves
-     the dashboard.
-  7. `test_api_inject_raises_risk`: injecting a chiller fault then stepping 24 h raises risk
-     and names the chiller; a bad component gives 422.
-  8. `test_api_plan_ask_drift`: plan works; ask returns 503 with "offline"; drift works;
-     repair works.
+- `tests/test_pipeline.py`, **18 tests, all passing** (~11 s), covering labels and no-look-ahead
+  features, model outputs and RUL bounds, INR formatting, metrics, API status/history/injection,
+  auto-dispatch, Auto-Protection, the work-order lifecycle, the offline assistant, alert
+  acknowledgement/debounce, the Plant Manager/OTP flow, and the single remaining manager role.
 - `ruff check src scripts tests`: all checks passed.
 - One harmless warning: Starlette deprecation about `httpx` in its TestClient.
 
@@ -975,7 +977,7 @@ curl -s -XPOST localhost:8000/api/plan -H 'Content-Type: application/json' -d '{
 
 ## 20. Demo script for judges (about 3 minutes)
 
-1. **Hook (20 s):** "A surprise failure on an etch tool costs about $295k: 12 hours of lost
+1. **Hook (20 s):** "A surprise failure on an etch tool costs about ₹1.9 crore: 12 hours of lost
    output, scrapped wafers and the part. We predict it, explain it, and schedule the fix."
 2. **Fleet (20 s):** 8 tools, all green; sensor charts updating hour by hour.
 3. **Break a part (60 s):**
@@ -987,7 +989,7 @@ curl -s -XPOST localhost:8000/api/plan -H 'Content-Type: application/json' -d '{
 4. **Plan (30 s):**
    - Press **Plan**. It shows repair now vs in 6 h vs wait for shutdown, with one technician,
      and the expected saving vs run-to-failure.
-   - Explain: fixing now costs $95k planned; waiting is cheap ($15k at shutdown) only if it
+   - Explain: fixing now costs about ₹57 L planned; waiting is cheap (₹8.5–18 L at shutdown) only if it
      survives.
 5. **Repair or fail (15 s):** click **Repair now**, or let it fail. The log says "It had been
    flagged before failing."
@@ -1028,7 +1030,7 @@ Talking points:
 - **Threshold chosen for ~80% recall:** in maintenance, missing a failure costs more than a
   false alarm.
 - **Expected-cost planner with CP-SAT:** turns probabilities into decisions under real
-  constraints (technicians), and shows business value in dollars.
+  constraints (technicians), and shows business value in rupees.
 - **Offset-free features for drift:** in a fleet of 8 tools, per-tool calibration offsets
   otherwise dominate the KS test.
 - **Alerts announced once per escalation:** avoids log spam from probability flicker.

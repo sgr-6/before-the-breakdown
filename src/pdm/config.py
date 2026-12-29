@@ -60,6 +60,9 @@ class Settings:
     # simulation
     tick_seconds = float(env("TICK_SECONDS", "1"))
     n_machines = int(env("N_MACHINES", "8"))
+    # data source: "sim" (built-in simulator) or "live" (HTTP /api/ingest + files in PDM_LIVE_DIR)
+    data_source = env("PDM_DATA_SOURCE", "sim").strip().lower()
+    live_dir = env("PDM_LIVE_DIR", str(DATA_DIR / "live"))
     # OpenRouter (chat assistant)
     openrouter_keys = env_list("OPENROUTER_API_KEYS") or env_list("OPENROUTER_API_KEY")
     openrouter_models = env_list(
@@ -81,7 +84,7 @@ class Settings:
     # Auth
     live_incidents_per_day = float(env("LIVE_INCIDENTS", "2"))  # spontaneous serious incidents in the live demo
     auto_dispatch = env_bool("AUTO_DISPATCH", True)  # request technicians automatically
-    admin_otp = env_bool("ADMIN_OTP", False)  # true = managers need an emailed code; false = pick position and enter
+    admin_otp = env_bool("ADMIN_OTP", False)  # true = Plant Manager needs an emailed code; false = one-click sign-in
     dev_otp = env_bool("PDM_DEV_OTP", False)  # print OTP to server log when email isn't configured
     session_hours = float(env("SESSION_HOURS", "8"))
     otp_minutes = float(env("OTP_MINUTES", "5"))

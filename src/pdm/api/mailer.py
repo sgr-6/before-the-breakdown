@@ -116,20 +116,20 @@ def _frame(title: str, body_html: str, footer: str) -> str:
 
 def otp_email(position: str, code: str, minutes: float, ip: str) -> tuple[str, str, str]:
     now = datetime.now().strftime("%d %b %Y, %H:%M")
-    subject = f"{code} is your admin sign-in code · Fore-Sense"
-    text = (f"Admin sign-in code for {position}: {code}\n\n"
+    subject = f"{code} is your Plant Manager sign-in code · Fore-Sense"
+    text = (f"Plant Manager sign-in code for {position}: {code}\n\n"
             f"The code expires in {minutes:.0f} minutes and can be used once.\n"
             f"Requested {now} from {ip}.\n\n"
             "If you did not try to sign in, ignore this email; nobody can sign in without the code.")
     body = f"""<p style="color:#c5cfd5;font-size:14px;line-height:1.6;margin:0 0 18px">
-Use this code to sign in to the admin dashboard as <b style="color:#e8eef2">{html.escape(position)}</b>.</p>
+Use this code to sign in to the Plant Manager dashboard as <b style="color:#e8eef2">{html.escape(position)}</b>.</p>
 <div style="background:#0f1214;border:1px solid #2a3136;border-radius:8px;padding:18px;text-align:center;margin:0 0 18px">
 <span style="font-family:Consolas,Menlo,monospace;font-size:34px;letter-spacing:10px;color:{BRAND};font-weight:700">{code}</span></div>
 <p style="color:#8b979f;font-size:13px;line-height:1.6;margin:0">Expires in <b>{minutes:.0f} minutes</b> and works once.
 Requested {now} from {html.escape(ip)}.</p>"""
     footer = ("If you did not try to sign in, you can ignore this email: nobody can sign in without the code. "
               "Never share this code.")
-    return subject, text, _frame("Your admin sign-in code", body, footer)
+    return subject, text, _frame("Your Plant Manager sign-in code", body, footer)
 
 
 def alert_email(alert: dict, machine: dict | None) -> tuple[str, str, str]:

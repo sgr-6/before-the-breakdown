@@ -168,7 +168,7 @@
     "PHM 2018 ion-mill etch (24 h)": {
       "tools": 20,
       "tool_hours": 125687,
-      "fault_episodes_24h_positive_rate": 0.04799223467820857,
+      "positive_rate": 0.04799223467820857,
       "sensors": [
         "IONGAUGEPRESSURE",
         "ETCHBEAMVOLTAGE",
@@ -190,7 +190,7 @@
     "PHM 2018 ion-mill etch (6 h)": {
       "tools": 20,
       "tool_hours": 125687,
-      "fault_episodes_24h_positive_rate": 0.012809598446935641,
+      "positive_rate": 0.012809598446935641,
       "sensors": [
         "IONGAUGEPRESSURE",
         "ETCHBEAMVOLTAGE",

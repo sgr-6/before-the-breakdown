@@ -5,7 +5,14 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pct = (x, d = 0) => (x == null ? "–" : (100 * x).toFixed(d) + "%");
-const money = (x) => (x == null ? "–" : "$" + Math.round(x).toLocaleString());
+const money = (x) => {
+  if (x == null) return "–";
+  const sign = x < 0 ? "-" : "";
+  const a = Math.abs(x);
+  if (a >= 1e7) return `${sign}₹${(a / 1e7).toFixed(2).replace(/\.?0+$/, "")} Cr`;
+  if (a >= 1e5) return `${sign}₹${(a / 1e5).toFixed(2).replace(/\.?0+$/, "")} L`;
+  return `${sign}₹${Math.round(a).toLocaleString("en-IN")}`;
+};
 const clock = (h) => `Day ${Math.floor(h / 24) + 1} · ${String(h % 24).padStart(2, "0")}:00`;
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const COLORS = { low: "--low", medium: "--medium", high: "--high", safe_idle: "--safe", down: "--down" };
@@ -208,14 +215,14 @@ async function loadMe() {
 function renderWho() {
   const m = S.me, w = $("#who");
   if (m.role === "admin") {
-    w.innerHTML = `<span class="role admin">ADMIN</span><div><b>${esc(m.name)}</b></div><div class="muted">${esc(m.email || "")}</div><button class="ghost small" id="logout" style="margin-top:8px">Sign out</button>
+    w.innerHTML = `<span class="role admin">PLANT MANAGER</span><div><b>${esc(m.name)}</b></div><div class="muted">${esc(m.email || "")}</div><button class="ghost small" id="logout" style="margin-top:8px">Sign out</button>
       <a href="/" class="muted hint" style="display:block;margin-top:8px">⇄ Switch role</a>`;
     $("#logout").onclick = async () => { await post("/api/auth/logout"); location.href = "/"; };
   } else {
     const opts = S.techs.map((t) => `<option value="${esc(t.id)}" ${m.technician_id === t.id ? "selected" : ""}>${esc(t.name)}</option>`).join("");
     w.innerHTML = `<span class="role">TECHNICIAN</span><div class="muted">Repair &amp; maintenance view</div>
       <select id="iam"><option value="">I am… (optional)</option>${opts}</select>
-      <button class="primary small" id="adminIn" style="width:100%">Admin sign-in</button>
+      <button class="primary small" id="adminIn" style="width:100%">Plant Manager sign-in</button>
       <a href="/" class="muted hint" style="display:block;margin-top:8px">⇄ Switch role</a>`;
     $("#iam").onchange = async (e) => { await post("/api/auth/technician", { technician_id: e.target.value || null }); await loadMe(); };
     $("#adminIn").onclick = openLogin;
@@ -228,8 +235,8 @@ async function openLogin() {
   $("#otpBox").hidden = true; $("#loginMsg").textContent = ""; $("#otp").value = "";
   S.adminOtp = pos.length ? pos[0].otp : true;
   $("#sendOtp").textContent = S.adminOtp ? "Send code" : "Sign in";
-  $("#loginIntro").textContent = S.adminOtp ? "Choose your position. A one-time code is emailed to the address registered for it."
-    : "Choose your position to sign in.";
+  $("#loginIntro").textContent = S.adminOtp ? "A one-time code is emailed to the Plant Manager's registered address."
+    : "Sign in to the Plant Manager dashboard.";
   $("#login").showModal();
 }
 $("#sendOtp").onclick = async () => {
@@ -288,6 +295,13 @@ function header(st) {
   $("#clock").textContent = `${clock(st.hour)} (h${st.hour})`;
   $("#liveDot").className = "dot" + (st.paused ? " paused" : "");
   $("#liveTxt").textContent = st.paused ? "Paused" : "Live";
+  const src = $("#srcBadge");
+  if (src) {
+    const liveFeed = st.data_source === "live";
+    src.textContent = liveFeed ? "LIVE FEED" : "SIMULATOR";
+    src.className = "pill " + (liveFeed ? "medium" : "muted");
+    src.title = liveFeed ? "External readings via POST /api/ingest or watched files" : "Built-in fab simulator";
+  }
   $("#pause").textContent = st.paused ? "▶" : "❚❚";
   $$("#speed button").forEach((b) => b.classList.toggle("on", +b.dataset.t === st.tick_seconds));
   const a = st.alerts;
@@ -677,7 +691,7 @@ $("#retrain").onclick = async () => { try { const r = await post("/api/models/re
 
 async function vAudit() {
   const a = await api("/api/audit?limit=200");
-  $("#auditTbl").innerHTML = `<tr><th>Time</th><th>Sim hour</th><th>Who</th><th>Role</th><th>Action</th><th>Detail</th></tr>` + a.map((x) => `<tr><td class="hint">${esc(x.ts)}</td><td>${x.sim_hour ?? ""}</td><td>${esc(x.actor)}</td><td>${esc(x.role)}</td><td>${esc(x.action)}</td><td class="muted">${esc(x.detail)}</td></tr>`).join("");
+  $("#auditTbl").innerHTML = `<tr><th>Time</th><th>Sim hour</th><th>Who</th><th>Role</th><th>Action</th><th>Detail</th></tr>` + a.map((x) => `<tr><td class="hint">${esc(x.ts)}</td><td>${x.sim_hour ?? ""}</td><td>${esc(x.actor)}</td><td>${esc(x.role === "admin" ? "Plant Manager" : x.role)}</td><td>${esc(x.action)}</td><td class="muted">${esc(x.detail)}</td></tr>`).join("");
 }
 
 /* ------------------------------------------------------------------ header controls */

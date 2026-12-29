@@ -5,7 +5,7 @@ Settings: .env (see .env.example).
 
 Access:
   technician (no sign-in)  status, machines, sensors, alerts, work orders, preventive playbook, assistant
-  admin (email OTP)        + costs, planner, Auto-Protection control, models / datasets, retrain, audit log
+  Plant Manager (email OTP) + costs, planner, Auto-Protection control, models / datasets, retrain, audit log
 Demo controls (fault injection, simulate anomaly, speed) are open to both unless DEMO_CONTROLS=false.
 """
 
@@ -20,7 +20,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from pdm.api import chatbot
 from pdm.api.auth import AUTH, COOKIE, current_user, positions, require_admin
@@ -85,7 +85,7 @@ def check_machine(svc: FleetService, mid: str) -> str:
 
 def demo_allowed(user=Depends(current_user)):
     if not DEMO_CONTROLS and user["role"] != "admin":
-        raise HTTPException(403, "Demo controls are admin-only on this server.")
+        raise HTTPException(403, "Demo controls are Plant Manager-only on this server.")
     return user
 
 
@@ -258,7 +258,7 @@ def workorder_action(wo_id: str, req: WoAction, user=Depends(current_user), svc:
     if wo_id not in svc.dispatcher.orders:
         raise HTTPException(404, "unknown work order")
     if req.action == "cancel" and user["role"] != "admin":
-        raise HTTPException(403, "Only admins can cancel work orders.")
+        raise HTTPException(403, "Only the Plant Manager can cancel work orders.")
     return svc.work_order_action(wo_id, req.action, user, req.note).to_dict()
 
 
@@ -366,6 +366,9 @@ class SpeedReq(BaseModel):
 
 @app.post("/api/inject")
 def inject(req: InjectReq, user=Depends(demo_allowed), svc: FleetService = Depends(svc_dep)):
+    if svc.external:
+        raise HTTPException(409, "Fault injection is disabled while real plant data is connected: "
+                                 "the machine, not the demo, drives the sensors.")
     check_machine(svc, req.machine_id)
     if req.component not in COMPONENTS:
         raise HTTPException(422, f"component must be one of {COMPONENTS}")
@@ -375,6 +378,9 @@ def inject(req: InjectReq, user=Depends(demo_allowed), svc: FleetService = Depen
 
 @app.post("/api/simulate-anomaly")
 def simulate_anomaly(req: AnomalyReq, user=Depends(demo_allowed), svc: FleetService = Depends(svc_dep)):
+    if svc.external:
+        raise HTTPException(409, "Fault injection is disabled while real plant data is connected: "
+                                 "the machine, not the demo, drives the sensors.")
     check_machine(svc, req.machine_id)
     return {"ok": True, "component": svc.simulate_anomaly(req.machine_id, req.kind, user)}
 
@@ -454,6 +460,50 @@ def audit(limit: int = 100, user=Depends(require_admin), svc: FleetService = Dep
     return svc.store.list_audit(max(1, min(limit, 500)))
 
 
+# ---------------------------------------------------------------- external data feed
+class IngestRow(BaseModel):
+    """One sensor reading. Any of the 15 sensors may be present; extra fields are kept."""
+
+    model_config = ConfigDict(extra="allow")
+
+    machine_id: str | None = None
+    hour: int | None = None
+    timestamp: str | None = None
+    mode: str | None = None
+    lot_id: str | None = None
+    lot_status: str | None = None
+
+
+class IngestReq(BaseModel):
+    machine_id: str | None = None
+    rows: list[IngestRow] = Field(min_length=1, max_length=1000)
+
+
+@app.get("/api/source")
+def data_source(svc: FleetService = Depends(svc_dep)):
+    """Where the live readings come from: built-in simulator, or external files / HTTP push."""
+    return svc.source_info()
+
+
+@app.get("/api/ingest/schema")
+def ingest_schema():
+    """The data contract: all 15 sensors, units, setpoints, file formats and examples."""
+    from pdm.data.live_feed import ingest_schema as schema
+
+    return schema()
+
+
+@app.post("/api/ingest")
+def ingest(req: IngestReq, user=Depends(current_user), svc: FleetService = Depends(svc_dep)):
+    """Push readings: a PLC / SCADA / MES gateway posts here (or drops a CSV in PDM_LIVE_DIR)."""
+    try:
+        return svc.ingest([row.model_dump(exclude_none=True) for row in req.rows], req.machine_id, user)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
 @app.get("/healthz")
 def healthz():
     return {"ok": True}
@@ -461,7 +511,7 @@ def healthz():
 
 @app.get("/")
 def landing():
-    """Welcome screen: pick a role (technician / manager with emailed code), then enter /app."""
+    """Welcome screen: pick a role (Technician / Plant Manager), then enter /app."""
     return FileResponse(DASHBOARD / "landing.html")
 
 

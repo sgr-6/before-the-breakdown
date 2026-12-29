@@ -2,7 +2,7 @@
 
 The model never sees made-up data: it answers by calling tools that read the live
 simulator, the models, the alert engine, the technician dispatcher, the planner and
-the datasets. It can also act: schedule repairs / preventive work and (admin only)
+the datasets. It can also act: schedule repairs / preventive work and (Plant Manager only)
 toggle Auto-Protection.
 
 Reliability:
@@ -11,7 +11,7 @@ Reliability:
   * several models are tried in order
   * if no key works (or no internet), an offline rule-based assistant answers the common
     questions (current / past readings, status, costs, scheduling) so the demo never breaks
-Role-aware: technicians get no cost / planning / admin tools.
+Role-aware: technicians get no cost / planning / manager tools.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ import httpx
 
 from pdm.config import settings
 from pdm.data.simulator import COMPONENT_LABELS, COMPONENTS, SENSOR_UNITS, SENSORS
+from pdm.money import inr
 
 log = logging.getLogger("pdm.chat")
 
@@ -41,13 +42,15 @@ Rules:
 - When the user asks to schedule / book / order a repair or maintenance, call schedule_work and
   report the work order ID, the technician and when they arrive.
 - When asked about cost, call estimate_repair_cost (if the tool is not available, say costs are
-  visible to admins only).
+  visible to the Plant Manager only).
+- All costs are in Indian rupees. Always show them with ₹, using lakh (L) and crore (Cr) for
+  large amounts; never use dollars or a $ sign.
 - For a work order draft use headings: Work order, Machine, Suspected part, Priority, Evidence,
   Recommended action, Safety notes, Parts, Estimated downtime.
 - The user's role is {role}. {role_note}"""
 
 ROLE_NOTES = {
-    "admin": "Admins may see costs, plans and change Auto-Protection.",
+    "admin": "The Plant Manager may see costs, plans and change Auto-Protection.",
     "technician": "Technicians do not see costs or plans and cannot change Auto-Protection; "
                   "help them diagnose and repair.",
 }
@@ -174,11 +177,12 @@ def _call_openrouter(messages, tools) -> tuple[dict, str]:
 
 def ask(svc, user: dict, question: str, history: list[dict] | None = None, machine_id: str | None = None) -> dict:
     role = user["role"]
+    role_label = "Plant Manager" if role == "admin" else "Technician"
     q = question.strip() or "Give me a short status of the fleet."
     if machine_id:
         q += f"\n(The user is looking at {machine_id}.)"
     tools = tool_specs(role)
-    messages = [{"role": "system", "content": SYSTEM.format(role=role, role_note=ROLE_NOTES[role])}]
+    messages = [{"role": "system", "content": SYSTEM.format(role=role_label, role_note=ROLE_NOTES[role])}]
     for m in (history or [])[-10:]:
         if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str):
             messages.append({"role": m["role"], "content": m["content"][:4000]})
@@ -216,7 +220,7 @@ def run_tool(svc, user: dict, name: str, args: dict):
     if spec is None:
         return {"error": f"unknown tool {name}"}
     if spec[3] == "admin" and user["role"] != "admin":
-        return {"error": "This needs an admin sign-in."}
+        return {"error": "This needs a Plant Manager sign-in."}
     try:
         return _TOOL_IMPL[name](svc, user, **{k: v for k, v in args.items() if v is not None})
     except KeyError as e:
@@ -368,7 +372,7 @@ def offline_answer(svc, user, question: str, machine_id: str | None = None) -> d
         who = f"assigned to {wo.technician_name} ({wo.dispatch_reason})" if wo.technician_name else \
             "queued until a qualified technician is free"
         when = f"arriving around h{wo.eta_hour:.0f}" if wo.eta_hour is not None else ""
-        cost = f" Estimated cost ${wo.est_cost:,.0f}." if user["role"] == "admin" else ""
+        cost = f" Estimated cost {inr(wo.est_cost)}." if user["role"] == "admin" else ""
         return out(f"Work order {wo.id} created: {wo.title} on {mid} ({wo.to_dict()['priority_label']}), "
                    f"{who} {when}.{cost}")
     if not mid and re.search(r"\b(first|riskiest|worst|most at risk|attention|priorit)", q):
@@ -377,13 +381,13 @@ def offline_answer(svc, user, question: str, machine_id: str | None = None) -> d
             mid = max(live, key=lambda m: m["risk"])["machine_id"]
     if "cost" in q or "how much" in q:
         if user["role"] != "admin":
-            return out("Repair costs are visible to admins only.")
+            return out("Repair costs are visible to the Plant Manager only.")
         if not mid:
             return out("Which machine? For example: 'cost to repair ETCH-03'.")
         c = svc.cost_estimate(mid, comp, 72)
-        return out(f"{mid} {c['component_label']}: repair now ≈ ${c['cost_fix_now']:,.0f}; wait for the planned "
-                   f"shutdown (72 h) ≈ ${c['expected_cost_wait']:,.0f} expected ({c['p_fail_before_shutdown']:.0%} "
-                   f"chance it fails first); run to failure ≈ ${c['cost_run_to_failure']:,.0f}. "
+        return out(f"{mid} {c['component_label']}: repair now ≈ {inr(c['cost_fix_now'])}; wait for the planned "
+                   f"shutdown (72 h) ≈ {inr(c['expected_cost_wait'])} expected ({c['p_fail_before_shutdown']:.0%} "
+                   f"chance it fails first); run to failure ≈ {inr(c['cost_run_to_failure'])}. "
                    f"Recommendation: {c['recommendation']}.")
     if sensor and mid:
         v = svc.sensor_value(mid, sensor, float(ago.group(1)) if ago else 0.0)
@@ -418,7 +422,7 @@ def offline_answer(svc, user, question: str, machine_id: str | None = None) -> d
             return "repair now" if not d["start_in_hours"] else f"repair in {d['start_in_hours']:.0f} h"
 
         lines = [f"- {d['machine_id']} {d['component_label']}: {what(d)}" for d in p["decisions"]]
-        return out(f"Plan (72 h to shutdown, 1 technician), expected saving ${p['expected_saving']:,.0f}:\n"
+        return out(f"Plan (72 h to shutdown, 1 technician), expected saving {inr(p['expected_saving'])}:\n"
                    + "\n".join(lines))
     if mid:
         d = svc.machine_details(mid, user)

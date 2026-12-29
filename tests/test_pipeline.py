@@ -6,6 +6,7 @@ from pdm.data.features import compute_features, feature_columns
 from pdm.data.simulator import COMPONENTS, SENSORS, FabSimulator, generate_history
 from pdm.models.inference import Scorer, fail_prob_within
 from pdm.models.planner import plan
+from pdm.money import inr
 
 
 @pytest.fixture(scope="module")
@@ -64,6 +65,14 @@ def test_model_outputs(small_bundle):
     p = plan(scores, shutdown_in_hours=48, min_risk=0.0)
     assert len(p["decisions"]) == 3
     assert p["expected_saving"] == pytest.approx(p["expected_cost_run_to_failure"] - p["expected_cost_plan"])
+    assert p["currency"] == "INR" and all("₹" in d["why"] for d in p["decisions"])
+
+
+def test_inr_format():
+    assert inr(85_000) == "₹85,000"
+    assert inr(1_200_000) == "₹12 L"
+    assert inr(22_700_000) == "₹2.27 Cr"
+    assert inr(-1_500_000) == "-₹15 L"
 
 
 def test_metrics_reported(small_bundle):
@@ -108,6 +117,11 @@ def test_api_status_history(client):
     assert client.get("/api/history/NOPE").status_code == 404
     assert client.get("/").status_code == 200 and "Who's signing in" in client.get("/").text  # landing
     assert client.get("/app").status_code == 200 and "Fleet map" in client.get("/app").text  # dashboard
+    assert st["data_source"] == "simulator"
+    assert client.get("/api/source").json()["mode"] == "simulator"
+    # the simulator ignores external writes; restart with PDM_DATA_SOURCE=live to enable them
+    r = client.post("/api/ingest", json={"machine_id": "ETCH-01", "rows": [{"hour": 0, "temperature": 65}]})
+    assert r.status_code == 409
 
 
 def test_technician_cannot_use_admin_endpoints(client):
@@ -195,7 +209,7 @@ def test_assistant_offline_fallback(client):
     a = client.post("/api/ask", json={"question": "schedule repair for ETCH-01 pump"}).json()
     assert "WO-" in a["answer"]
     a = client.post("/api/ask", json={"question": "cost to repair ETCH-01"}).json()
-    assert "admins only" in a["answer"]  # technician
+    assert "Plant Manager only" in a["answer"]  # technician
 
 
 def test_alert_ack(client):
@@ -219,7 +233,7 @@ def test_admin_flow(client, caplog):
     audit = client.get("/api/audit").json()
     assert any(a["action"] == "signed_in" for a in audit) and any(a["action"] == "auto_protection" for a in audit)
     a = client.post("/api/ask", json={"question": "cost to repair ETCH-01"}).json()
-    assert "$" in a["answer"]
+    assert "₹" in a["answer"]
     client.post("/api/auth/logout")
     assert client.get("/api/me").json()["role"] == "technician"
 
@@ -230,8 +244,10 @@ def test_direct_admin_sign_in_when_otp_off(client, monkeypatch):
     monkeypatch.setattr(settings, "admin_otp", True)
     assert client.post("/api/auth/direct", json={"position_id": "plant_manager"}).status_code == 403
     monkeypatch.setattr(settings, "admin_otp", False)
-    assert all(p["active"] and not p["otp"] for p in client.get("/api/auth/positions").json())
-    r = client.post("/api/auth/direct", json={"position_id": "general_manager"})
+    pos = client.get("/api/auth/positions").json()
+    assert [p["id"] for p in pos] == ["plant_manager"]
+    assert all(p["active"] and not p["otp"] for p in pos)
+    r = client.post("/api/auth/direct", json={"position_id": "plant_manager"})
     assert r.status_code == 200 and r.json()["role"] == "admin"
     assert client.get("/api/me").json()["role"] == "admin"
     client.post("/api/auth/logout")
@@ -245,7 +261,7 @@ def test_otp_rules():
 
     a = AuthManager()
     with pytest.raises(HTTPException):
-        a.request_otp("general_manager", "1.2.3.4")  # no email registered -> disabled
+        a.request_otp("general_manager", "1.2.3.4")  # removed position -> unknown
     a.request_otp("plant_manager", "1.2.3.4")
     with pytest.raises(HTTPException) as e:
         a.request_otp("plant_manager", "1.2.3.4")  # resend too soon

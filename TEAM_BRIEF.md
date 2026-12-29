@@ -23,8 +23,8 @@ If it says the port is already in use, a server is already running: just open th
 1. The welcome screen asks **"Who's signing in?"**
 2. **Technician:** pick your name (optional) and you go straight in. You see machines, sensors,
    alerts and repair jobs.
-3. **Plant Manager (or another manager position):** one click and you're in. Managers also see
-   costs, the repair planner, the model scores and the on/off switches.
+3. **Plant Manager:** one click and you're in. The Plant Manager also sees costs, the repair
+   planner, the model scores and the on/off switches.
 
 **What it does by itself**
 - **15 sensors per machine:** temperature, pressure, vibration, pump, coolant, RF power and more.
@@ -46,8 +46,8 @@ If it says the port is already in use, a server is already running: just open th
 
 **Proof it works on real data:** on a real Lam 9600 plasma etcher, our method caught **20 of 21 faults**.
 
-**Note:** the email sign-in code is switched off for now (`ADMIN_OTP=false`); managers just click
-their position.
+**Note:** the email sign-in code is switched off for now (`ADMIN_OTP=false`); the Plant Manager
+just clicks sign-in.
 
 ---
 
@@ -68,9 +68,9 @@ Our product now has a name: **Fore-Sense** ("see failures before they happen").
   time left more accurately.
 - **Two kinds of users.**
   - Technicians open the dashboard with no password and see only what they need to repair.
-  - Managers sign in by choosing their position (Plant Manager, ...). An emailed 6-digit code can
-    be switched on (`ADMIN_OTP=true`); it is off for now. Only managers see money, the planner,
-    the model scores and the audit log.
+  - The Plant Manager signs in with one click (no code) or an emailed 6-digit code when
+    `ADMIN_OTP=true`. Only the Plant Manager sees money, the planner, the model scores and the
+    audit log.
 - **It calls the technician by itself.** When a machine starts wearing out, Fore-Sense creates a
   job and picks the best technician: right skill, on shift, free, nearest. You can watch them go
   from assigned to on the way to working to done.
@@ -87,7 +87,7 @@ Our product now has a name: **Fore-Sense** ("see failures before they happen").
   (change pump oil, clean the heat exchanger, retune the RF match...), how long it takes and what
   it costs. One click books it.
 - **Alarms you can hear.** Critical sounds like a siren and repeats until someone acknowledges it.
-  Warnings give two beeps and info gives a soft chime. Critical alerts can also be emailed to managers.
+  Warnings give two beeps and info gives a soft chime. Critical alerts can also be emailed to the Plant Manager.
 - **A smarter assistant.** It runs on OpenRouter AI with 5 keys that take turns. You can ask
   anything, for example "vibration of ETCH-04 five hours ago", "what does fixing it cost" or
   "book a repair". It looks up the live data itself, and still works offline for common questions.
@@ -125,10 +125,10 @@ it breaks down:
 
 Humans can't watch thousands of sensor readings all day. **Our system does it for them.**
 
-If a machine breaks **by surprise**, it costs about **$295,000** (half a day of lost production,
+If a machine breaks **by surprise**, it costs about **₹1.9 crore** (half a day of lost production,
 ruined wafers, the spare part). If we fix it **on purpose** before it breaks, it costs about
-**$95,000**. If we wait for the next **planned shutdown**, it costs only the part, about **$15,000**.
-So knowing *when* to fix matters a lot.
+**₹57 lakh**. If we wait for the next **planned shutdown**, it costs only the part, about
+**₹8.5–18 lakh** depending on the part. So knowing *when* to fix matters a lot.
 
 ---
 
@@ -258,13 +258,13 @@ Other useful commands:
 
 ## The live demo (about 3 minutes)
 
-1. **Open:** "A surprise breakdown of one of these machines costs about $295,000. We see it coming."
+1. **Open:** "A surprise breakdown of one of these machines costs about ₹1.9 crore. We see it coming."
 2. **Show the fleet:** all green, charts updating hour by hour.
 3. **Click a machine → "Break chiller".** Tip: press **Pause** and use **Step +1 h** to walk through it slowly
    while you talk, or use 1×/4× speed.
 4. **Watch:** within about 10–20 simulated hours the card turns **yellow then red**, it says **"chiller"**,
    and the reasons say **"chamber temperature…"**. The temperature chart glows. The events log records the alert.
-5. **Press "Plan":** shows which machines to fix now vs later, and **the money saved** (e.g. "$1.1 million").
+5. **Press "Plan":** shows which machines to fix now vs later, and **the money saved** (e.g. "₹1.1 crore").
 6. **Press "Repair now"** (or let it break: the log then says *"It had been flagged before failing"*).
 7. **Finish with honesty:** show the Model quality panel and explain the real-data numbers.
 
@@ -291,8 +291,9 @@ answer about 77–81% of the time. Before calibration it was only 64%.
 We use SHAP, a standard method that shows how much each signal pushed the risk up, and we turn it into
 plain sentences.
 
-**"Where do the dollar figures come from?"**
-They are reasonable estimates for one etch tool (about $20k per hour of downtime). They can be changed easily.
+**"Where do the rupee figures come from?"**
+They are reasonable estimates for one etch tool (about ₹12 lakh per hour of downtime, ₹35 lakh of
+scrapped wafers, and ₹8.5–18 lakh for the part). They can be changed easily.
 The *method* (comparing expected costs) is the point.
 
 **"Does it need the internet or cloud?"**

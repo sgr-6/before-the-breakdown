@@ -2,16 +2,16 @@
 
 Technician: opens the dashboard without signing in and sees what is needed to
 repair and maintain tools (machine status, alerts, work orders, preventive
-playbooks, sensor data). No costs, no planning money, no admin controls.
+playbooks, sensor data). No costs, no planning money, no manager controls.
 
-Admin: chooses a position (Plant Manager, General Manager, ...). A 6-digit one-time
-code is emailed to the address registered for that position (config/admins.json).
+Plant Manager (admin role): signs in as the single manager position. A 6-digit
+one-time code is emailed to the registered address (config/admins.json).
 Security:
   * codes stored only as salted SHA-256 hashes, expire after OTP_MINUTES, single use
   * max 5 wrong attempts per code, then the code is void
   * rate limit: one code per position every 30 s, max 5 per 15 min
   * sessions are random 256-bit tokens in an HttpOnly, SameSite=Strict cookie
-  * every sign-in and admin action goes to the audit log
+  * every sign-in and manager action goes to the audit log
 """
 
 from __future__ import annotations
@@ -174,5 +174,5 @@ def current_user(request: Request) -> dict:
 def require_admin(request: Request) -> dict:
     u = AUTH.user(request)
     if u["role"] != "admin":
-        raise HTTPException(403, "Admin sign-in required.")
+        raise HTTPException(403, "Plant Manager sign-in required.")
     return u

@@ -1,4 +1,4 @@
-/* Fore-Sense landing screen: animated intro + role selection (technician / manager OTP). No libraries. */
+/* Fore-Sense landing screen: animated intro + role selection (technician / Plant Manager OTP). No libraries. */
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -82,13 +82,9 @@ async function live() {
 live(); setInterval(live, 3000);
 
 /* ---------------------------------------------------------- roles */
-const ICONS = { plant_manager: "🏭", general_manager: "📊", maintenance_manager: "🛠️", process_engineer: "🧪", shift_supervisor: "🕑" };
+const ICONS = { plant_manager: "🏭" };
 const BLURB = {
   plant_manager: "Costs, planner, Auto-Protection & full control of the fab.",
-  general_manager: "Business impact, KPIs and savings across the fleet.",
-  maintenance_manager: "Crew, work orders and the preventive programme.",
-  process_engineer: "Models, drift, sensor data and real-data validation.",
-  shift_supervisor: "Live alerts and dispatch for the current shift.",
 };
 let chosen = null, techId = null;
 
@@ -96,7 +92,7 @@ async function roles() {
   const [me, pos] = await Promise.all([api("/api/me").catch(() => ({ role: "technician" })), api("/api/auth/positions").catch(() => [])]);
   const cards = [`<button class="role reveal in" data-role="technician"><span class="tag">no password</span><span class="em">👷</span><h3>Technician</h3><p>Jobs, sensor readings, alerts and repair steps. Straight in.</p></button>`];
   pos.forEach((p) => cards.push(`<button class="role reveal in ${p.active ? "" : "disabled"}" data-role="${esc(p.id)}" data-title="${esc(p.title)}" data-otp="${p.otp}" ${p.active ? "" : 'aria-disabled="true"'}>
-      <span class="tag lock">${!p.active ? "not set up" : p.otp ? "🔐 email code" : "manager"}</span><span class="em">${ICONS[p.id] || "👤"}</span><h3>${esc(p.title)}</h3><p>${esc(BLURB[p.id] || "Manager access with one-time code.")}</p></button>`));
+      <span class="tag lock">${!p.active ? "not set up" : p.otp ? "🔐 email code" : "plant manager"}</span><span class="em">${ICONS[p.id] || "👤"}</span><h3>${esc(p.title)}</h3><p>${esc(BLURB[p.id] || "Plant Manager access with one-time code.")}</p></button>`));
   if (me.role === "admin") cards.unshift(`<button class="role reveal in" data-role="continue"><span class="tag">signed in</span><span class="em">✅</span><h3>Continue as ${esc(me.name)}</h3><p>Your session is still active.</p></button>`);
   $("#roleGrid").innerHTML = cards.join("");
   $$(".role").forEach((b) => {

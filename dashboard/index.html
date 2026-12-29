@@ -31,7 +31,7 @@
 <main>
   <header id="top">
     <h2 id="viewTitle">Overview</h2>
-    <div class="live"><span class="dot" id="liveDot"></span><span id="liveTxt">Live</span> · <b id="clock">–</b></div>
+    <div class="live"><span class="dot" id="liveDot"></span><span id="liveTxt">Live</span> · <b id="clock">–</b> <span class="pill muted" id="srcBadge" title="Active data source">SIMULATOR</span></div>
     <div class="controls demo-only">
       <div class="seg" id="speed" title="Simulation speed">
         <button data-t="2">0.5×</button><button data-t="1">1×</button><button data-t="0.25">4×</button><button data-t="0.1">10×</button>
@@ -131,7 +131,7 @@
           finishes the current wafer step and <b>holds the lot</b> · drops motor/pump RPM and heater/RF power to <b>safe idle</b> ·
           sets chiller to <b>100&nbsp;%</b> and <b>closes gas valves</b> · <b>saves telemetry</b> · re-estimates time to breakdown ·
           raises a <b>P1 work order</b> and dispatches a technician. Production resumes automatically after the repair.</p>
-        <p class="muted admin-hint">Only admins can switch it off.</p>
+        <p class="muted admin-hint">Only the Plant Manager can switch it off.</p>
       </div>
       <div class="card demo-only">
         <div class="card-h"><h3>Simulate anomaly</h3><span class="hint">demo</span></div>
@@ -167,6 +167,7 @@
         <label>Technicians per slot <input type="number" name="technicians" value="1" min="1" max="5"></label>
         <button class="primary">Optimise</button>
       </form>
+      <p class="hint">INR assumptions per tool: ₹12 lakh/h downtime · ₹35 lakh scrap · parts ₹8.5–18 lakh · Cr = crore, L = lakh.</p>
       <div id="planOut"></div>
     </div>
     <div class="card"><div class="card-h"><h3>Business impact</h3></div><div class="tiles" id="kpiTiles"></div></div>
@@ -188,8 +189,8 @@
 
 <dialog id="login">
   <form method="dialog" id="loginForm">
-    <h3>Admin sign-in</h3>
-    <p class="muted" id="loginIntro">Choose your position. A one-time code is emailed to the address registered for it.</p>
+    <h3>Plant Manager sign-in</h3>
+    <p class="muted" id="loginIntro">A one-time code is emailed to the Plant Manager's registered address.</p>
     <select id="pos"></select>
     <button type="button" class="primary" id="sendOtp">Send code</button>
     <div id="otpBox" hidden>

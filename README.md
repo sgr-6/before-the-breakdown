@@ -40,7 +40,7 @@ cp .env.example .env       # then fill in OPENROUTER_API_KEYS and (optional) SMT
 .venv/bin/uvicorn pdm.api.app:app --app-dir src --host 0.0.0.0 --port 8000
 ```
 
-Open http://localhost:8000 for the welcome screen (pick Technician or a manager position); the dashboard is at `/app`. Other devices on the same Wi-Fi can open `http://<this-laptop-ip>:8000`
+Open http://localhost:8000 for the welcome screen (pick Technician or Plant Manager); the dashboard is at `/app`. Other devices on the same Wi-Fi can open `http://<this-laptop-ip>:8000`
 (find the IP with `hostname -I`). The simulation advances one simulated hour per second; use the
 speed buttons, **Pause** and **+1 h** to walk through it hour by hour.
 
@@ -57,16 +57,40 @@ speed buttons, **Pause** and **+1 h** to walk through it hour by hour.
 | `GMAIL_RELAY_URL`, `GMAIL_RELAY_SECRET` | **Recommended email route.** Deploy `scripts/gmail_relay.gs` as a Google Apps Script web app; mail is sent from your Gmail over HTTPS. This works on Render's free plan, which blocks SMTP ports. |
 | `BREVO_API_KEY`, `MAIL_FROM` | Alternative HTTPS route through the Brevo transactional email API (300 mails/day free). |
 | `SMTP_USER`, `SMTP_PASSWORD` | Gmail SMTP with an **App Password**. It only works where ports 465/587 are open, so not on the Render free plan. |
-| `ADMIN_OTP` | `false` (default): managers sign in by picking their position, no code. `true`: a 6-digit code is emailed first (needs an email route above). |
+| `ADMIN_OTP` | `false` (default): the Plant Manager clicks sign-in, no code. `true`: a 6-digit code is emailed first (needs an email route above). |
 | `PDM_DEV_OTP` | `true` prints sign-in codes in the server log while email isn't set up. Keep it `false` on a public server. |
 | `AUTO_DISPATCH` | Request technicians automatically (default `true`). |
 | `DEMO_CONTROLS` | Allow anyone to inject demo faults (default `true`). |
 
-Admin positions and their emails are in `config/admins.json`; the technician roster is in `config/technicians.json`.
+The Plant Manager email is in `config/admins.json`; the technician roster is in `config/technicians.json`.
+
+## Connect real plant data (live feed)
+
+The built-in simulator is the demo source. The same pipeline also accepts real readings, with
+no code changes:
+
+```bash
+# 1) start in external mode
+PDM_DATA_SOURCE=live .venv/bin/uvicorn pdm.api.app:app --app-dir src --port 8000
+
+# 2) push readings over HTTP (PLC / SCADA / MES gateway pattern)
+curl -s -XPOST localhost:8000/api/ingest -H 'Content-Type: application/json' \
+  -d '{"machine_id":"ETCH-01","rows":[{"timestamp":"2026-12-12T08:00:00Z","temperature":65.2,"pressure":120.4,"vibration":2.03,"rf_power":1501,"gas_flow":200.3,"current":30.1,"reflected_power":15.2,"dc_bias":-350.5,"oes_intensity":1003,"foreline_pressure":251,"throttle_valve":35.2,"pump_temp":55.1,"coolant_flow":12.02,"coolant_temp":20.1,"he_pressure":10.01}]}'
+
+# or stream simulated plant data (HTTP or a watched CSV)
+.venv/bin/python scripts/live_gateway.py --transport http --machine ETCH-01 --scenario chiller --rows 0
+```
+
+Files in `data/live/*.csv|jsonl|json` are watched and reloaded whenever they change, so editing
+a value changes the live risk within about a second. The contract is at
+`GET /api/ingest/schema`; the source status is at `GET /api/source`.
+
+Full details: **`DATA_FLOW.md`** — row schema, every endpoint, the trace from a file edit to a
+dashboard alert, and a judge Q&A cheat sheet.
 
 ## Who sees what
 
-| | Technician (no sign-in) | Admin (emailed one-time code) |
+| | Technician (no sign-in) | Plant Manager (one-click or emailed code) |
 |---|---|---|
 | Fleet, sensors, alerts, anomalies | yes | yes |
 | Work orders: create / start / done, preventive playbook, assistant | yes | yes |
@@ -76,7 +100,7 @@ Admin positions and their emails are in `config/admins.json`; the technician ros
 
 Role checks are enforced on the server, not only hidden in the UI.
 
-To sign in as an admin, pick a position (for example Plant Manager). With `ADMIN_OTP=false` (current default) that is all. With `ADMIN_OTP=true`, a 6-digit code, valid for 5 minutes, is emailed to that position's address. The code is stored only as a salted hash. Limits: one resend every 30 s, 5 codes per 15 min, 5 wrong attempts. The session lives in an HttpOnly, SameSite=strict cookie.
+To sign in as the Plant Manager, click the sign-in card. With `ADMIN_OTP=false` (current default) that is all. With `ADMIN_OTP=true`, a 6-digit code, valid for 5 minutes, is emailed to the registered address. The code is stored only as a salted hash. Limits: one resend every 30 s, 5 codes per 15 min, 5 wrong attempts. The session lives in an HttpOnly, SameSite=strict cookie.
 
 ## Demo script (about 3 minutes)
 
@@ -87,7 +111,7 @@ To sign in as an admin, pick a position (for example Plant Manager). With `ADMIN
 3. **Work orders & crew**: the technician goes assigned → en route → working. While they work the tool is down for a *planned* stop. Afterwards production resumes on its own and the KPI *failures prevented* goes up.
 4. **Machine detail**: 15 sensor charts with learned-normal bands and a red anomaly ribbon, risk and RUL over time, likely part, plain-English reasons, and preventive actions with **Schedule** buttons.
 5. **Assistant**: try "What was the vibration of ETCH-04 5 hours ago?", "Which tool needs attention first and what does a repair cost now vs at the shutdown?" or "Schedule repair for ETCH-05". It calls live tools and can create work orders.
-6. Sign in as an admin to show the planner, costs, model quality on real data and the audit log.
+6. Sign in as the Plant Manager to show the planner, costs, model quality on real data and the audit log.
 
 ## How it works
 
